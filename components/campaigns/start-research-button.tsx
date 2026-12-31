@@ -35,24 +35,26 @@ export function StartResearchButton({
 
   return (
     <div className="flex flex-col items-start gap-1.5 sm:items-end">
-      <Button
-        type="button"
-        variant="outline"
-        disabled={isPending || pendingCount === 0}
-        onClick={handleClick}
-      >
-        {isPending ? (
-          <>
-            <Loader2 className="size-3.5 animate-spin" />
-            Queueing...
-          </>
-        ) : (
-          <>
-            <Play className="size-3.5" />
-            Start Research ({pendingCount})
-          </>
-        )}
-      </Button>
+      {pendingCount > 0 && (
+        <Button
+          type="button"
+          variant={pendingCount > 0 ? "default" : "outline"}
+          disabled={isPending || pendingCount === 0}
+          onClick={handleClick}
+        >
+          {isPending ? (
+            <>
+              <Loader2 className="size-3.5 animate-spin" />
+              Queueing...
+            </>
+          ) : (
+            <>
+              <Play className="size-3.5" />
+              Start research ({pendingCount})
+            </>
+          )}
+        </Button>
+      )}
       {message && (
         <p
           className={

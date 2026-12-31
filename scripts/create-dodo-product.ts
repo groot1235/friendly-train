@@ -65,7 +65,7 @@ async function main() {
   console.log(`\nAdd to .env.local:\nDODO_PAYMENTS_PRODUCT_ID=${product.product_id}`);
 }
 
-main().catch((err) => {
-  console.error("Failed to create Dodo Payments product:", err);
+main().catch(() => {
+  console.error("Failed to create Dodo Payments product.");
   process.exit(1);
 });

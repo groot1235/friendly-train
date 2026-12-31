@@ -19,9 +19,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase:new URL(process.env.NEXT_PUBLIC_APP_URL||"http://localhost:3000"),
+  openGraph:{type:"website",siteName:"Unscrib",title:"Unscrib | Review cold email drafts",description:"Import a CSV, check public sources and approve drafts for Smartlead or CSV export."},
   title: "Unscrib — Source-linked cold-email review queue",
   description:
-    "AI-drafted cold email you approve line by line. Every factual claim carries its live public source URL. Use your own Smartlead or Instantly mailboxes.",
+    "Review cold email drafts with public sources. Approve leads for Smartlead or download your full campaign as CSV.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

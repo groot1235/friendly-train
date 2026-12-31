@@ -13,7 +13,7 @@ export const pushToSmartleadSchema = z.object({
   smartleadCampaignId: z
     .string()
     .trim()
-    .min(1, "Select a destination Smartlead campaign."),
+    .regex(/^[1-9]\d{0,15}$/, "Select a destination Smartlead campaign."),
 });
 
 export type SaveSmartleadKeyInput = z.infer<typeof saveSmartleadKeySchema>;

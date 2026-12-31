@@ -1,3 +1,4 @@
+import { workspaceRead } from "@/db/queries/workspaces";
 import { Suspense } from "react";
 import { requireWorkspaceContext } from "@/lib/auth";
 import { getOrCreateWorkspaceByClerkOrgId } from "@/db/queries/workspaces";
@@ -7,7 +8,7 @@ import { ExclusionsManager } from "@/components/exclusions/exclusions-manager";
 async function ExclusionsContent() {
   const { orgId } = await requireWorkspaceContext();
   const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
-  const rows = await listExclusionsByWorkspace(workspace.id);
+  const rows = await workspaceRead(listExclusionsByWorkspace(workspace.id));
 
   const initialExclusions = rows.map((row) => ({
     id: row.id,

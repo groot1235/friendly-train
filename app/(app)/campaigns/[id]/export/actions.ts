@@ -8,6 +8,7 @@ import {
 } from "@/db/queries/workspaces";
 import { getCampaignById } from "@/db/queries/campaigns";
 import {
+  claimPush,
   listUnpushedApprovedLeads,
   markLeadsPushedToSmartlead,
 } from "@/db/queries/export";
@@ -50,17 +51,19 @@ export async function listSmartleadCampaignsAction(): Promise<ListSmartleadCampa
 
     const apiKey = decryptSecret(encrypted);
     const campaigns = await listSmartleadCampaigns(apiKey);
-    return { ok: true, campaigns };
+    return {
+      ok: true,
+      campaigns: campaigns.filter((c) =>
+        ["DRAFT", "PAUSED"].includes(c.status.toUpperCase()),
+      ),
+    };
   } catch (error) {
     if (error instanceof WorkspaceAuthError) {
       return { ok: false, error: error.message };
     }
     return {
       ok: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not load Smartlead campaigns.",
+      error: "Could not load Smartlead campaigns.",
     };
   }
 }
@@ -83,7 +86,10 @@ export async function pushApprovedLeadsAction(input: {
     });
     const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
 
-    const campaign = await getCampaignById(workspace.id, parsed.data.campaignId);
+    const campaign = await getCampaignById(
+      workspace.id,
+      parsed.data.campaignId,
+    );
     if (!campaign) {
       return { ok: false, error: "Campaign not found." };
     }
@@ -92,13 +98,14 @@ export async function pushApprovedLeadsAction(input: {
     if (!encrypted) {
       return {
         ok: false,
-        error: "Connect your Smartlead API key in Settings → Integrations first.",
+        error:
+          "Connect your Smartlead API key in Settings → Integrations first.",
       };
     }
 
     const unpushedLeads = await listUnpushedApprovedLeads(
       workspace.id,
-      campaign.id
+      campaign.id,
     );
     if (unpushedLeads.length === 0) {
       return {
@@ -108,33 +115,48 @@ export async function pushApprovedLeadsAction(input: {
     }
 
     const apiKey = decryptSecret(encrypted);
-    const pushResult = await pushLeadsToSmartleadCampaign(
-      apiKey,
-      parsed.data.smartleadCampaignId,
-      unpushedLeads.map((lead) => ({
-        id: lead.id,
-        email: lead.email,
-        firstName: lead.firstName,
-        lastName: lead.lastName,
-        company: lead.company,
-        website: lead.website,
-        title: lead.title,
-        claim: lead.claim ?? null,
-        sourceUrl: lead.sourceUrl ?? null,
-        touch1: lead.touch1 ?? "",
-        touch2: lead.touch2 ?? "",
-        touch3: lead.touch3 ?? "",
-        touch4: lead.touch4 ?? "",
-      }))
-    );
-
-    if (pushResult.pushedLeadIds.length > 0) {
-      await markLeadsPushedToSmartlead(
+    const dest = parsed.data.smartleadCampaignId;
+    const pushResult = {
+      pushedCount: 0,
+      failedBatches: 0,
+      skippedCount: 0,
+      pushedLeadIds: [] as string[],
+    };
+    for (const candidate of unpushedLeads) {
+      const target = (await listSmartleadCampaigns(apiKey)).find(
+        (c) => String(c.id) === dest,
+      );
+      if (!target || !["DRAFT", "PAUSED"].includes(target.status.toUpperCase()))
+        return {
+          ok: false,
+          error:
+            "Choose a draft or paused Smartlead campaign. Check any previous uploads before continuing.",
+        };
+      const token = crypto.randomUUID();
+      const lead = await claimPush(
         workspace.id,
         campaign.id,
-        pushResult.pushedLeadIds,
-        parsed.data.smartleadCampaignId
+        candidate.id,
+        token,
+        dest,
       );
+      if (!lead) continue;
+      const result = await pushLeadsToSmartleadCampaign(apiKey, dest, [lead]);
+      if (result.pushedLeadIds.includes(lead.id)) {
+        await markLeadsPushedToSmartlead(
+          workspace.id,
+          campaign.id,
+          lead.id,
+          token,
+          dest,
+        );
+        pushResult.pushedLeadIds.push(lead.id);
+        pushResult.pushedCount++;
+      } else {
+        pushResult.failedBatches += result.failedBatches;
+        pushResult.skippedCount += result.skippedCount;
+        if (result.failedBatches) break;
+      }
     }
 
     revalidatePath(`/campaigns/${campaign.id}/export`);
@@ -143,15 +165,14 @@ export async function pushApprovedLeadsAction(input: {
 
     if (pushResult.pushedLeadIds.length === 0 && pushResult.failedBatches > 0) {
       logEvent("error", "smartlead.push.partial_failure", {
-        workspaceId: workspace.id,
-        campaignId: campaign.id,
         pushedCount: pushResult.pushedCount,
         skippedCount: pushResult.skippedCount,
         failedBatches: pushResult.failedBatches,
       });
       return {
         ok: false,
-        error: "Smartlead push failed for all batches. Please try again.",
+        error:
+          "Upload unconfirmed. Check Smartlead before asking support to release the lead.",
       };
     }
 
@@ -161,12 +182,10 @@ export async function pushApprovedLeadsAction(input: {
         ? "smartlead.push.partial_failure"
         : "smartlead.push.completed",
       {
-        workspaceId: workspace.id,
-        campaignId: campaign.id,
         pushedCount: pushResult.pushedCount,
         skippedCount: pushResult.skippedCount,
         failedBatches: pushResult.failedBatches,
-      }
+      },
     );
 
     return {
@@ -181,7 +200,7 @@ export async function pushApprovedLeadsAction(input: {
     }
     return {
       ok: false,
-      error: "Could not push leads to Smartlead. Please try again.",
+      error: "Check Smartlead and the integration key before trying again.",
     };
   }
 }

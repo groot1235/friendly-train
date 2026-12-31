@@ -1,3 +1,4 @@
+import { workspaceRead } from "@/db/queries/workspaces";
 import { Suspense } from "react";
 import { requireWorkspaceContext } from "@/lib/auth";
 import { getOrCreateWorkspaceByClerkOrgId } from "@/db/queries/workspaces";
@@ -9,10 +10,12 @@ async function NewCampaignContent() {
   const { orgId } = await requireWorkspaceContext();
   const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
 
-  const [exclusionSets, alreadyContacted] = await Promise.all([
-    getWorkspaceExclusionSets(workspace.id),
-    getAlreadyContactedEmails(workspace.id),
-  ]);
+  const [exclusionSets, alreadyContacted] = await workspaceRead(
+    Promise.all([
+      getWorkspaceExclusionSets(workspace.id),
+      getAlreadyContactedEmails(workspace.id),
+    ]),
+  );
 
   return (
     <NewCampaignWizard

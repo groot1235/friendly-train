@@ -80,18 +80,15 @@ export default function TermsPage() {
       <section>
         <h2>4. Subscription, billing &amp; cancellation</h2>
         <p>
-          Unscrib offers a flat <strong>$149/month</strong> subscription with up
-          to 1,000 reviewed leads per month and up to 3 team seats per
-          workspace. Payments are processed by our merchant of record,{" "}
+          Unscrib costs <strong>$149/month per workspace</strong> for 1,000 approved leads per billing cycle and a maximum of 3 team seats. Payments are processed by our merchant of record,{" "}
           <strong>Dodo Payments</strong>.
         </p>
         <ul>
           <li>
-            Rejected or skipped drafts do not count toward your monthly
-            1,000-lead quota.
+            Each workspace starts with 50 lifetime free approvals. Rejected and skipped drafts do not consume approvals. Only the first approval of a lead counts. Reversing approval does not restore credit. Research spending safeguards apply separately. Contact support if research stops.
           </li>
           <li>
-            You may pause or cancel your subscription anytime in 1 click. When
+            You may pause or cancel your subscription in Billing. Scheduled cancellation preserves paid access until the end of the paid period. When
             you pause or cancel, we never delete your workspace, campaigns,
             leads, drafts, or source URLs, and CSV export stays unlocked.
           </li>

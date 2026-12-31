@@ -1,3 +1,4 @@
+import { workspaceRead } from "@/db/queries/workspaces";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Database, Plus } from "lucide-react";
@@ -64,7 +65,7 @@ function DashboardHeader({
           href="/campaigns/new"
           className={cn(
             buttonVariants({ size: "sm" }),
-            "h-8 gap-1.5 rounded-[6px] bg-primary px-3 text-[13px] font-medium text-primary-foreground shadow-none transition-colors duration-150 hover:bg-primary/90"
+            "h-8 gap-1.5 rounded-[6px] bg-primary px-3 text-[13px] font-medium text-primary-foreground shadow-none transition-colors duration-150 hover:bg-primary/90",
           )}
         >
           <Plus className="size-3.5" strokeWidth={2} aria-hidden="true" />
@@ -93,7 +94,9 @@ async function DashboardData() {
   }
 
   const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
-  const overview = await getWorkspaceDashboardOverview(workspace.id);
+  const overview = await workspaceRead(
+    getWorkspaceDashboardOverview(workspace.id),
+  );
 
   return (
     <>

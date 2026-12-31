@@ -12,7 +12,7 @@ export default function RefundPage() {
     <LegalPage
       title="Refund Policy"
       effectiveDate="December 29, 2026"
-      summary="Full refund within the first 7 days if no campaign has been pushed; pro-rata refund after that; pause or cancel anytime in 1 click with zero data deletion."
+      summary="Full refund within the first 7 days if no campaign has been pushed; pro-rata refund after that; pause or cancel anytime in Billing with zero data deletion."
     >
       <section className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-5 text-emerald-950">
         <p className="text-sm leading-relaxed">
@@ -44,9 +44,9 @@ export default function RefundPage() {
       </section>
 
       <section>
-        <h2>3. Pause or cancel anytime in 1 click</h2>
+        <h2>3. Pause or cancel anytime in Billing</h2>
         <p>
-          You can pause for a slow month or cancel your subscription in 1 click
+          Workspace administrators can pause or schedule cancellation in Billing
           without emailing support or completing an exit call. When you pause or
           cancel:
         </p>
@@ -59,8 +59,7 @@ export default function RefundPage() {
             CSV export remains <strong>unlocked forever</strong>.
           </li>
           <li>
-            Future billing stops immediately at the end of your current cycle or
-            upon pausing.
+            Scheduled cancellation keeps paid access until the end of your cycle. Pausing stops new research and new approvals.
           </li>
         </ul>
       </section>
@@ -70,8 +69,7 @@ export default function RefundPage() {
         <p>
           Send an email to{" "}
           <a href="mailto:support@unscrib.com">support@unscrib.com</a> from your
-          account email address with your workspace name or receipt ID. Refunds
-          are processed back to your original payment method through Dodo
+          account email address with your workspace name or receipt ID. Pausing or canceling does not issue a refund automatically. Support reviews refund requests. Approved refunds are processed back to your original payment method through Dodo
           Payments (typically appearing within 5–10 business days depending on
           your bank or card issuer).
         </p>

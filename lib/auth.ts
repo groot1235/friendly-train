@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 export interface WorkspaceContext {
   userId: string;
   orgId: string;
+  admin: boolean;
 }
 
 export class WorkspaceAuthError extends Error {
@@ -17,10 +18,20 @@ export class WorkspaceAuthError extends Error {
 }
 
 export async function requireWorkspaceContext(options?: {
+  adminOnly?: boolean;
   redirectOnMissing?: boolean;
 }): Promise<WorkspaceContext> {
+  return workspaceContext(await auth(), options);
+}
+export function workspaceContext(
+  {
+    userId,
+    orgId,
+    orgRole,
+  }: { userId: string | null; orgId?: string | null; orgRole?: string | null },
+  options?: { redirectOnMissing?: boolean; adminOnly?: boolean },
+): WorkspaceContext {
   const shouldRedirect = options?.redirectOnMissing ?? true;
-  const { userId, orgId } = await auth();
 
   if (!userId) {
     if (shouldRedirect) {
@@ -35,9 +46,15 @@ export async function requireWorkspaceContext(options?: {
     }
     throw new WorkspaceAuthError(
       "Forbidden: active organization workspace required.",
-      403
+      403,
     );
   }
 
-  return { userId, orgId };
+  const admin = orgRole === "org:admin";
+  if (options?.adminOnly && !admin)
+    throw new WorkspaceAuthError(
+      "Ask a workspace administrator to manage this setting.",
+      403,
+    );
+  return { userId, orgId, admin };
 }

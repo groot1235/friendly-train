@@ -8,7 +8,7 @@ import { PricingCard } from "@/components/marketing/pricing-card";
 export const metadata: Metadata = {
   title: "Pricing — Unscrib",
   description:
-    "$149/month flat for up to 1,000 reviewed leads, 3 team seats, source-linked drafts, Smartlead push, and forever CSV export.",
+    "$149/month per workspace for 1,000 approved leads per billing cycle, up to 3 team seats, source-linked drafts, Smartlead push, and forever CSV export.",
 };
 
 const included = [
@@ -16,13 +16,14 @@ const included = [
   "Web research with strict public source URL verification",
   "Plain relevance fallback when no verified source exists",
   "Split-pane review queue with J / E / K keyboard shortcuts",
-  "Up to 1,000 approved leads per month (rejected drafts are free)",
+  "Up to 1,000 approved leads per billing cycle",
   "Up to 3 team seats per workspace",
   "Direct Smartlead API push for approved rows only",
+  "Research spending safeguards apply separately from approvals",
   "Full CSV export forever, even after pause or cancel",
 ];
 
-const notIncludedInV1 = [
+const managedSeparately = [
   "Auto-sending or autopilot sequences",
   "Built-in lead database or contact scraping",
   "Email warmup, domain buying, or inbox provisioning",
@@ -41,11 +42,11 @@ export default function PricingPage() {
         <section className="border-b border-border bg-[#F7F8FA] py-14 sm:py-20">
           <div className="mx-auto max-w-4xl px-4 text-center sm:px-6 lg:px-8">
             <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-              $149 / month flat. No surprises.
+              $149/month per workspace
             </h1>
             <p className="mx-auto mt-3 max-w-2xl text-base leading-relaxed text-muted-foreground">
               Unscrib is built specifically for CSV → research → human review →
-              Smartlead. Start with a free 50-lead test before entering a card.
+              Smartlead. Start with 50 lifetime free approvals per workspace before entering a card.
             </p>
           </div>
         </section>
@@ -56,7 +57,7 @@ export default function PricingPage() {
           <div className="mt-16 grid gap-6 md:grid-cols-2">
             <div className="rounded-xl border border-border bg-card p-6 sm:p-7">
               <h2 className="text-lg font-semibold tracking-tight text-foreground">
-                What&apos;s included in v1
+                What&apos;s included
               </h2>
               <p className="mt-1.5 text-sm text-muted-foreground">
                 Everything needed to verify drafts fast and ship only clean,
@@ -80,14 +81,14 @@ export default function PricingPage() {
 
             <div className="rounded-xl border border-border bg-[#F7F8FA] p-6 sm:p-7">
               <h2 className="text-lg font-semibold tracking-tight text-foreground">
-                What&apos;s intentionally not in v1
+                What you manage separately
               </h2>
               <p className="mt-1.5 text-sm text-muted-foreground">
                 We stay focused on review quality. Keep using your existing
                 Smartlead or Instantly mailboxes and lead lists.
               </p>
               <ul className="mt-5 space-y-3">
-                {notIncludedInV1.map((item) => (
+                {managedSeparately.map((item) => (
                   <li
                     key={item}
                     className="flex items-start gap-2.5 text-sm text-muted-foreground"
@@ -106,7 +107,7 @@ export default function PricingPage() {
           <div className="mt-10 rounded-xl border border-border bg-card p-6 text-center sm:p-7">
             <p className="text-sm leading-relaxed text-muted-foreground">
               Full refund within the first 7 days if no campaign has been
-              pushed. Pause or cancel anytime in 1 click with zero data
+              pushed. Pause or schedule cancellation in Billing with zero data
               deletion. Read our{" "}
               <Link
                 href="/refund"

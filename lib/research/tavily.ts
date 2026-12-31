@@ -31,7 +31,7 @@ interface TavilyApiResponse {
 }
 
 export async function searchLeadContext(
-  input: SearchLeadInput
+  input: SearchLeadInput,
 ): Promise<SearchLeadResult> {
   const apiKey = process.env.TAVILY_API_KEY;
   if (!apiKey) {
@@ -54,12 +54,13 @@ export async function searchLeadContext(
 
   const response = await fetch("https://api.tavily.com/search", {
     method: "POST",
+    redirect: "error",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
       api_key: apiKey,
-      query: queryParts.join(" "),
+      query: queryParts.join(" ").slice(0, 350),
       search_depth: "basic",
       max_results: 3,
     }),

@@ -1,6 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { reserveCheckout, saveCheckout } from "@/db/queries/billing";
+import { refreshBilling } from "@/lib/billing-sync";
+import { billingOperation } from "@/lib/validators/billing";
 import { currentUser } from "@clerk/nextjs/server";
 import { requireWorkspaceContext, WorkspaceAuthError } from "@/lib/auth";
 import {
@@ -8,6 +11,8 @@ import {
   getWorkspaceQuotaSnapshot,
 } from "@/db/queries/workspaces";
 import {
+  validateProduct,
+  getDodoClient,
   cancelDodoSubscription,
   createCustomerPortalSession,
   createSubscriptionCheckout,
@@ -26,33 +31,60 @@ export type OpenPortalResult =
   | { ok: false; error: string };
 
 function getAppBaseUrl(): string {
-  return (
-    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "") ||
-    "http://localhost:3000"
+  const url = new URL(
+    process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
   );
+  if (
+    url.protocol !== "https:" &&
+    (process.env.NODE_ENV === "production" || url.hostname !== "localhost")
+  )
+    throw new Error("Invalid app URL");
+  return url.origin;
 }
 
 export async function startCheckoutAction(): Promise<StartCheckoutResult> {
   try {
+    const { orgId } = await requireWorkspaceContext({
+      redirectOnMissing: false,
+      adminOnly: true,
+    });
     const productId = process.env.DODO_PAYMENTS_PRODUCT_ID?.trim();
-    if (!productId) {
+    if (
+      !productId ||
+      (!process.env.DODO_PAYMENTS_WEBHOOK_SECRET &&
+        !process.env.DODO_PAYMENTS_WEBHOOK_KEY)
+    ) {
       return {
         ok: false,
-        error: "DODO_PAYMENTS_PRODUCT_ID is not configured yet.",
+        error: "Billing setup is incomplete. Please contact support.",
       };
     }
 
-    const { orgId } = await requireWorkspaceContext({
-      redirectOnMissing: false,
-    });
     const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
+    if (workspace.checkoutUrl)
+      return { ok: true, checkoutUrl: workspace.checkoutUrl };
+    if (
+      workspace.checkoutToken ||
+      !["trial", "canceled"].includes(workspace.planStatus)
+    )
+      return {
+        ok: false,
+        error:
+          "Checkout already started or subscription exists. Refresh billing.",
+      };
     const user = await currentUser();
     const customerEmail =
       user?.primaryEmailAddress?.emailAddress ??
       user?.emailAddresses[0]?.emailAddress;
 
     const returnUrl = `${getAppBaseUrl()}/settings/billing?checkout=success`;
+    await validateProduct(productId);
+    const checkoutToken = crypto.randomUUID();
+    if (!(await reserveCheckout(workspace.id, checkoutToken)))
+      return { ok: false, error: "Checkout already started. Refresh billing." };
     const { checkoutUrl } = await createSubscriptionCheckout({
+      checkoutToken,
+      customerId: workspace.dodoCustomerId,
       productId,
       workspaceId: workspace.id,
       clerkOrgId: orgId,
@@ -60,6 +92,7 @@ export async function startCheckoutAction(): Promise<StartCheckoutResult> {
       customerEmail,
     });
 
+    await saveCheckout(workspace.id, checkoutToken, checkoutUrl);
     return { ok: true, checkoutUrl };
   } catch (error) {
     if (error instanceof WorkspaceAuthError) {
@@ -67,10 +100,7 @@ export async function startCheckoutAction(): Promise<StartCheckoutResult> {
     }
     return {
       ok: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not start checkout session.",
+      error: "Could not start checkout session.",
     };
   }
 }
@@ -79,6 +109,7 @@ export async function cancelSubscriptionAction(): Promise<CancelSubscriptionResu
   try {
     const { orgId } = await requireWorkspaceContext({
       redirectOnMissing: false,
+      adminOnly: true,
     });
     const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
     const snapshot = await getWorkspaceQuotaSnapshot(workspace.id);
@@ -91,7 +122,8 @@ export async function cancelSubscriptionAction(): Promise<CancelSubscriptionResu
     // The Dodo webhook (`subscription.cancelled` / `subscription.expired`) flips planStatus.
     await cancelDodoSubscription(snapshot.dodoSubscriptionId);
 
-    revalidatePath("/settings/billing");
+    await refreshBilling(workspace.id);
+    revalidatePath("/", "layout");
     revalidatePath("/dashboard");
 
     return { ok: true, cancelAtPeriodEnd: true };
@@ -101,10 +133,7 @@ export async function cancelSubscriptionAction(): Promise<CancelSubscriptionResu
     }
     return {
       ok: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Could not cancel subscription. Please try again.",
+      error: "Could not cancel subscription. Please try again.",
     };
   }
 }
@@ -113,6 +142,7 @@ export async function openBillingPortalAction(): Promise<OpenPortalResult> {
   try {
     const { orgId } = await requireWorkspaceContext({
       redirectOnMissing: false,
+      adminOnly: true,
     });
     const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
     const snapshot = await getWorkspaceQuotaSnapshot(workspace.id);
@@ -120,14 +150,15 @@ export async function openBillingPortalAction(): Promise<OpenPortalResult> {
     if (!snapshot.dodoCustomerId) {
       return {
         ok: false,
-        error: "No billing portal customer record exists for this workspace yet.",
+        error:
+          "No billing portal customer record exists for this workspace yet.",
       };
     }
 
     const returnUrl = `${getAppBaseUrl()}/settings/billing`;
     const { portalUrl } = await createCustomerPortalSession(
       snapshot.dodoCustomerId,
-      returnUrl
+      returnUrl,
     );
 
     return { ok: true, portalUrl };
@@ -137,10 +168,44 @@ export async function openBillingPortalAction(): Promise<OpenPortalResult> {
     }
     return {
       ok: false,
+      error: "Could not open Dodo billing portal.",
+    };
+  }
+}
+
+export async function manageBillingAction(
+  operation: "pause" | "resume" | "refresh",
+) {
+  try {
+    const { orgId } = await requireWorkspaceContext({
+      redirectOnMissing: false,
+      adminOnly: true,
+    });
+    const w = await getOrCreateWorkspaceByClerkOrgId(orgId);
+    const action = billingOperation.parse(operation);
+    if (action !== "refresh") {
+      if (
+        !w.dodoSubscriptionId ||
+        (action === "resume"
+          ? w.billingState !== "paused"
+          : w.billingState !== "active")
+      )
+        return {
+          ok: false as const,
+          error: "Refresh billing before changing this subscription.",
+        };
+      await getDodoClient().subscriptions.update(w.dodoSubscriptionId, {
+        status: action === "pause" ? "paused" : "active",
+      });
+    }
+    await refreshBilling(w.id);
+    revalidatePath("/", "layout");
+    return { ok: true as const };
+  } catch {
+    return {
+      ok: false as const,
       error:
-        error instanceof Error
-          ? error.message
-          : "Could not open Dodo billing portal.",
+        "Unable to verify the subscription. Check Dodo billing before retrying.",
     };
   }
 }

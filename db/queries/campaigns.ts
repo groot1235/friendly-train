@@ -19,7 +19,7 @@ export async function getCampaignById(workspaceId: string, campaignId: string) {
     .select()
     .from(campaigns)
     .where(
-      and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, campaignId))
+      and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, campaignId)),
     )
     .limit(1);
 
@@ -33,8 +33,8 @@ export async function getAlreadyContactedEmails(workspaceId: string) {
     .where(
       and(
         eq(leads.workspaceId, workspaceId),
-        isNotNull(leads.pushedToSmartleadAt)
-      )
+        isNotNull(leads.pushedToSmartleadAt),
+      ),
     );
 
   return new Set(rows.map((r) => r.email.toLowerCase()));
@@ -46,18 +46,20 @@ export async function createCampaignWithLeads(
     context: CampaignContextInput;
     leads: ClassifiedLead[];
     summary: CleanupSummary;
-  }
+  },
 ) {
-  // neon-http does not support interactive multi-statement transactions like pg,
-  // so insert the campaign first, then chunk-insert leads in batches of 200.
-  const [campaign] = await db
+  const campaignId = crypto.randomUUID();
+  const insertCampaign = db
     .insert(campaigns)
     .values({
+      id: campaignId,
       workspaceId,
       name: data.context.name,
       offer: data.context.offer,
       icp: data.context.icp,
-      toneNotes: data.context.toneNotes?.trim() ? data.context.toneNotes.trim() : null,
+      toneNotes: data.context.toneNotes?.trim()
+        ? data.context.toneNotes.trim()
+        : null,
       status: "draft",
       totalRows: data.summary.totalRows,
       keptRows: data.summary.keptRows,
@@ -65,18 +67,14 @@ export async function createCampaignWithLeads(
     })
     .returning();
 
-  if (!campaign) {
-    throw new Error("Failed to create campaign.");
-  }
-
+  const chunks = [];
   for (let i = 0; i < data.leads.length; i += LEAD_INSERT_CHUNK_SIZE) {
     const chunk = data.leads.slice(i, i + LEAD_INSERT_CHUNK_SIZE);
-    await db
-      .insert(leads)
-      .values(
+    chunks.push(
+      db.insert(leads).values(
         chunk.map((lead) => ({
           workspaceId,
-          campaignId: campaign.id,
+          campaignId,
           email: lead.email,
           firstName: lead.firstName,
           lastName: lead.lastName,
@@ -86,44 +84,19 @@ export async function createCampaignWithLeads(
           rawRowJson: lead.rawRowJson,
           exclusionStatus: lead.exclusionStatus,
           exclusionReason: lead.exclusionReason,
-        }))
-      )
-      .onConflictDoNothing({ target: [leads.campaignId, leads.email] });
-  }
-
-  const [counts] = await db
-    .select({
-      totalRows: sql<number>`count(*)::int`,
-      keptRows: sql<number>`count(*) filter (where ${leads.exclusionStatus} = 'kept')::int`,
-      droppedRows: sql<number>`count(*) filter (where ${leads.exclusionStatus} = 'dropped')::int`,
-    })
-    .from(leads)
-    .where(
-      and(
-        eq(leads.workspaceId, workspaceId),
-        eq(leads.campaignId, campaign.id)
-      )
+        })),
+      ),
     );
-
-  const [updated] = await db
-    .update(campaigns)
-    .set({
-      totalRows: counts?.totalRows ?? data.summary.totalRows,
-      keptRows: counts?.keptRows ?? data.summary.keptRows,
-      droppedRows: counts?.droppedRows ?? data.summary.droppedRows,
-    })
-    .where(
-      and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, campaign.id))
-    )
-    .returning();
-
-  return updated ?? campaign;
+  }
+  const [[campaign]] = await db.batch([insertCampaign, ...chunks]);
+  return campaign;
 }
 
 export async function listLeadsByCampaign(
   workspaceId: string,
   campaignId: string,
-  filter: "all" | "kept" | "dropped" = "all"
+  filter: "all" | "kept" | "dropped" = "all",
+  page = 1,
 ) {
   const conditions = [
     eq(leads.workspaceId, workspaceId),
@@ -138,12 +111,14 @@ export async function listLeadsByCampaign(
     .select()
     .from(leads)
     .where(and(...conditions))
-    .orderBy(asc(leads.createdAt));
+    .orderBy(asc(leads.createdAt), asc(leads.id))
+    .limit(100)
+    .offset((page - 1) * 100);
 }
 
 export async function getCampaignApprovedCount(
   workspaceId: string,
-  campaignId: string
+  campaignId: string,
 ) {
   const [counts] = await db
     .select({
@@ -151,10 +126,7 @@ export async function getCampaignApprovedCount(
     })
     .from(leads)
     .where(
-      and(
-        eq(leads.workspaceId, workspaceId),
-        eq(leads.campaignId, campaignId)
-      )
+      and(eq(leads.workspaceId, workspaceId), eq(leads.campaignId, campaignId)),
     );
 
   return counts?.approvedCount ?? 0;

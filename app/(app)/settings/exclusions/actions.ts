@@ -3,10 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireWorkspaceContext, WorkspaceAuthError } from "@/lib/auth";
 import { getOrCreateWorkspaceByClerkOrgId } from "@/db/queries/workspaces";
-import {
-  addExclusionsBulk,
-  deleteExclusion,
-} from "@/db/queries/exclusions";
+import { addExclusionsBulk, deleteExclusion } from "@/db/queries/exclusions";
 import {
   addExclusionsSchema,
   deleteExclusionSchema,
@@ -17,9 +14,7 @@ export type AddExclusionsResult =
   | { ok: true; insertedCount: number; skippedCount: number; invalid: string[] }
   | { ok: false; error: string };
 
-export type DeleteExclusionResult =
-  | { ok: true }
-  | { ok: false; error: string };
+export type DeleteExclusionResult = { ok: true } | { ok: false; error: string };
 
 export async function addExclusionsAction(input: {
   rawInput: string;
@@ -53,7 +48,7 @@ export async function addExclusionsAction(input: {
     const { insertedCount } = await addExclusionsBulk(
       workspace.id,
       items,
-      parsed.data.reason
+      parsed.data.reason,
     );
 
     revalidatePath("/settings/exclusions");
@@ -92,7 +87,10 @@ export async function deleteExclusionAction(input: {
     });
     const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
 
-    const deleted = await deleteExclusion(workspace.id, parsed.data.exclusionId);
+    const deleted = await deleteExclusion(
+      workspace.id,
+      parsed.data.exclusionId,
+    );
     if (!deleted) {
       return { ok: false, error: "Exclusion entry not found." };
     }

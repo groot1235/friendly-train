@@ -27,7 +27,7 @@ export type DisconnectSmartleadKeyResult =
   | { ok: false; error: string };
 
 export async function saveSmartleadKeyAction(
-  input: SaveSmartleadKeyInput
+  input: SaveSmartleadKeyInput,
 ): Promise<SaveSmartleadKeyResult> {
   try {
     const parsed = saveSmartleadKeySchema.safeParse(input);
@@ -40,10 +40,20 @@ export async function saveSmartleadKeyAction(
 
     const { orgId } = await requireWorkspaceContext({
       redirectOnMissing: false,
+      adminOnly: true,
     });
     const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
 
     const encrypted = encryptSecret(parsed.data.apiKey);
+    try {
+      await listSmartleadCampaigns(parsed.data.apiKey);
+    } catch {
+      return {
+        ok: false,
+        error:
+          "Could not verify Smartlead access. Check the API key and retry. Your saved connection is unchanged.",
+      };
+    }
     await setWorkspaceSmartleadKey(workspace.id, encrypted);
 
     revalidatePath("/settings/integrations");
@@ -60,7 +70,10 @@ export async function saveSmartleadKeyAction(
       error instanceof Error &&
       error.message.includes("SMARTLEAD_ENCRYPTION_KEY")
     ) {
-      return { ok: false, error: error.message };
+      return {
+        ok: false,
+        error: "Encryption configuration unavailable. Contact support.",
+      };
     }
     return {
       ok: false,
@@ -73,6 +86,7 @@ export async function testSmartleadKeyAction(): Promise<TestSmartleadKeyResult> 
   try {
     const { orgId } = await requireWorkspaceContext({
       redirectOnMissing: false,
+      adminOnly: true,
     });
     const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
 
@@ -91,10 +105,7 @@ export async function testSmartleadKeyAction(): Promise<TestSmartleadKeyResult> 
     }
     return {
       ok: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Smartlead connection test failed.",
+      error: "Smartlead connection test failed.",
     };
   }
 }
@@ -103,6 +114,7 @@ export async function disconnectSmartleadKeyAction(): Promise<DisconnectSmartlea
   try {
     const { orgId } = await requireWorkspaceContext({
       redirectOnMissing: false,
+      adminOnly: true,
     });
     const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
 

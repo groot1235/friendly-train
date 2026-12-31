@@ -8,6 +8,7 @@ const eslintConfig = defineConfig([
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
+    ".agents/skills/stageshow/**", // third-party authoring kit, outside the app
     ".next/**",
     "out/**",
     "build/**",

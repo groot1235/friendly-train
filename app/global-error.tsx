@@ -5,10 +5,10 @@ import * as Sentry from "@sentry/nextjs";
 
 export default function GlobalError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   React.useEffect(() => {
     Sentry.captureException(error);
@@ -32,7 +32,7 @@ export default function GlobalError({
           )}
           <button
             type="button"
-            onClick={() => reset()}
+            onClick={() => retry()}
             className="mt-5 inline-flex h-9 items-center justify-center rounded-lg bg-slate-900 px-4 text-sm font-medium text-white hover:bg-slate-800"
           >
             Try again

@@ -153,7 +153,7 @@ export function ExclusionsManager({
             )}
 
             <Button type="submit" disabled={isPending}>
-              {isPending && !removingId ? "Saving..." : "Save Exclusions"}
+              {isPending && !removingId ? "Saving..." : "Save exclusions"}
             </Button>
           </form>
         </CardContent>
@@ -172,7 +172,7 @@ export function ExclusionsManager({
         <CardContent className="p-0">
           {initialExclusions.length === 0 ? (
             <p className="px-5 py-10 text-center text-sm text-muted-foreground">
-              No exclusions yet. Add existing customers or competitors above.
+              No exclusions yet. Add an email or domain to skip it during imports.
             </p>
           ) : (
             <Table>

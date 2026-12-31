@@ -1,4 +1,5 @@
 "use client";
+import { manageBillingAction } from "@/app/(app)/settings/billing/actions";
 
 import * as React from "react";
 import { CheckCircle2, CreditCard, ExternalLink, Loader2 } from "lucide-react";
@@ -31,6 +32,9 @@ import {
 
 interface BillingPanelProps {
   planStatus: "trial" | "active" | "paused" | "canceled";
+  admin: boolean;
+  providerState: string | null;
+  label: string;
   monthlyQuota: number;
   approvedCount: number;
   hasCustomerId: boolean;
@@ -39,27 +43,34 @@ interface BillingPanelProps {
 }
 
 const PLAN_LABELS: Record<BillingPanelProps["planStatus"], string> = {
-  trial: "Free Trial",
-  active: "Active · $149/mo",
+  trial: "Free trial",
+  active: "Active",
   paused: "Paused",
   canceled: "Canceled",
 };
 
 const PLAN_BADGE_CLASSES: Record<BillingPanelProps["planStatus"], string> = {
-  trial: "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300",
-  active: "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
+  trial:
+    "border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300",
+  active:
+    "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
   paused: "border-border bg-muted text-muted-foreground",
-  canceled: "border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300",
+  canceled:
+    "border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300",
 };
 
 export function BillingPanel({
   planStatus,
+  admin,
+  providerState,
+  label,
   monthlyQuota,
   approvedCount,
   hasCustomerId,
   hasSubscriptionId,
   checkoutSuccess,
 }: BillingPanelProps) {
+  const [busy, run] = React.useTransition();
   const status = planStatus;
   const [isCheckingOut, setIsCheckingOut] = React.useState(false);
   const [isOpeningPortal, setIsOpeningPortal] = React.useState(false);
@@ -129,10 +140,7 @@ export function BillingPanel({
         <div className="flex items-start gap-2 rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-500/15 px-4 py-3 text-sm text-emerald-950 dark:text-emerald-300">
           <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
           <p>
-            Checkout completed! Your workspace plan updates to{" "}
-            <strong>Active · $149/mo</strong> automatically as soon as the Dodo
-            Payments webhook arrives (usually a few seconds — refresh if
-            needed).
+            Checkout returned. Paid access starts after Dodo verifies payment.
           </p>
         </div>
       )}
@@ -142,17 +150,22 @@ export function BillingPanel({
           <div className="space-y-1">
             <CardTitle className="flex items-center gap-2 text-sm font-semibold">
               <CreditCard className="size-4 text-muted-foreground" />
-              Workspace Subscription
+              Workspace subscription
             </CardTitle>
             <CardDescription>
-              $149/month flat · up to 1,000 approved leads/month · 3 team seats
+              $149/month per workspace · 1,000 approved leads per billing cycle
+              · maximum 3 team seats
             </CardDescription>
           </div>
           <Badge
             variant="outline"
             className={cn("font-semibold", PLAN_BADGE_CLASSES[status])}
           >
-            {PLAN_LABELS[status]}
+            {status === "paused" && providerState && providerState !== "paused"
+              ? providerState === "active"
+                ? "Verification required"
+                : providerState.replaceAll("_", " ")
+              : PLAN_LABELS[status]}
           </Badge>
         </CardHeader>
 
@@ -160,7 +173,8 @@ export function BillingPanel({
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-foreground tabular-nums">
-                {approvedCount} / {monthlyQuota} leads used
+                {approvedCount} / {monthlyQuota.toLocaleString("en-US")}{" "}
+                approvals used
               </span>
               <span className="font-mono text-muted-foreground tabular-nums">
                 {progressPct}%
@@ -176,7 +190,12 @@ export function BillingPanel({
               />
             </div>
             <p className="text-xs text-muted-foreground">
-              Rejected drafts do not count toward your monthly quota.
+              {status === "trial"
+                ? Math.max(0, monthlyQuota - approvedCount) +
+                  " of 50 lifetime free approvals remaining"
+                : label}
+              . Rejected and skipped drafts do not consume approvals. Changing a
+              prior approval does not restore it.
             </p>
           </div>
 
@@ -199,70 +218,109 @@ export function BillingPanel({
           )}
         </CardContent>
 
-        <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/40 py-4">
-          {status !== "active" ? (
-            <Button
-              type="button"
-              disabled={isCheckingOut}
-              onClick={() => void handleCheckout()}
-            >
-              {isCheckingOut ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" />
-                  Redirecting to checkout...
-                </>
-              ) : (
-                "Upgrade to $149/mo Flat"
-              )}
-            </Button>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              {hasCustomerId && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isOpeningPortal}
-                  onClick={() => void handlePortal()}
-                >
-                  {isOpeningPortal ? (
-                    <>
-                      <Loader2 className="size-3.5 animate-spin" />
-                      Opening...
-                    </>
-                  ) : (
-                    <>
-                      Manage Billing
-                      <ExternalLink className="size-3.5" />
-                    </>
+        {!admin ? (
+          <p className="px-4 text-xs">
+            Workspace administrators manage billing.
+          </p>
+        ) : (
+          <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/40 py-4">
+            {status === "trial" || status === "canceled" ? (
+              <Button
+                type="button"
+                disabled={isCheckingOut}
+                onClick={() => void handleCheckout()}
+              >
+                {isCheckingOut ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    Redirecting to checkout...
+                  </>
+                ) : (
+                  "Upgrade for $149/month"
+                )}
+              </Button>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {hasCustomerId && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isOpeningPortal}
+                    onClick={() => void handlePortal()}
+                  >
+                    {isOpeningPortal ? (
+                      <>
+                        <Loader2 className="size-3.5 animate-spin" />
+                        Opening...
+                      </>
+                    ) : (
+                      <>
+                        Manage Billing
+                        <ExternalLink className="size-3.5" />
+                      </>
+                    )}
+                  </Button>
+                )}
+                {hasSubscriptionId &&
+                  (status === "active" || providerState === "paused") && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setCancelDialogOpen(true)}
+                      className="text-muted-foreground hover:text-destructive"
+                    >
+                      Cancel subscription
+                    </Button>
                   )}
-                </Button>
-              )}
-              {hasSubscriptionId && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setCancelDialogOpen(true)}
-                  className="text-muted-foreground hover:text-destructive"
-                >
-                  Cancel Subscription
-                </Button>
-              )}
-            </div>
-          )}
+              </div>
+            )}
 
-          {status !== "active" && hasCustomerId && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isOpeningPortal}
-              onClick={() => void handlePortal()}
-            >
-              Manage Billing
-              <ExternalLink className="size-3.5" />
-            </Button>
-          )}
-        </CardFooter>
+            {status === "canceled" && hasCustomerId && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isOpeningPortal}
+                onClick={() => void handlePortal()}
+              >
+                Manage Billing
+                <ExternalLink className="size-3.5" />
+              </Button>
+            )}
+            {(
+              [
+                "refresh",
+                ...(providerState === "paused"
+                  ? ["resume" as const]
+                  : providerState === "active"
+                    ? ["pause" as const]
+                    : []),
+              ] as const
+            ).map((action) => (
+              <Button
+                key={action}
+                disabled={busy}
+                variant="outline"
+                onClick={() =>
+                  run(async () => {
+                    const result = await manageBillingAction(action);
+                    setMessage(
+                      result.ok
+                        ? { type: "success", text: "Billing verified." }
+                        : { type: "error", text: result.error },
+                    );
+                  })
+                }
+              >
+                {action === "refresh"
+                  ? "Refresh billing"
+                  : action === "pause"
+                    ? "Pause subscription"
+                    : "Resume subscription"}
+              </Button>
+            ))}
+          </CardFooter>
+        )}
       </Card>
 
       <AlertDialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
@@ -278,7 +336,7 @@ export function BillingPanel({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isCanceling}>
-              Keep Subscription
+              Keep subscription
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={isCanceling}

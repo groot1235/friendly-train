@@ -1,3 +1,4 @@
+import { workspaceRead } from "@/db/queries/workspaces";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -26,15 +27,19 @@ async function CampaignExportContent({
   const { orgId } = await requireWorkspaceContext();
   const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
 
-  const campaign = await getCampaignById(workspace.id, parsedId.data);
+  const campaign = await workspaceRead(
+    getCampaignById(workspace.id, parsedId.data),
+  );
   if (!campaign) {
     notFound();
   }
 
-  const [summary, keyStatus] = await Promise.all([
-    getCampaignExportSummary(workspace.id, campaign.id),
-    getWorkspaceSmartleadKeyStatus(workspace.id),
-  ]);
+  const [summary, keyStatus] = await workspaceRead(
+    Promise.all([
+      getCampaignExportSummary(workspace.id, campaign.id),
+      getWorkspaceSmartleadKeyStatus(workspace.id),
+    ]),
+  );
 
   return (
     <div className="space-y-4">
@@ -59,6 +64,7 @@ async function CampaignExportContent({
           campaignId={campaign.id}
           smartleadConnected={keyStatus.connected}
           totalRows={summary.totalRows}
+          uncertain={summary.uncertain}
           approvedCount={summary.approvedCount}
           pushedCount={summary.pushedCount}
           unpushedApprovedCount={summary.unpushedApprovedCount}

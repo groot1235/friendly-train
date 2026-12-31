@@ -1,10 +1,10 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { campaigns, drafts, leads } from "@/db/schema";
+import { campaigns, leads } from "@/db/schema";
 
 export async function getPendingKeptLeadsForCampaign(
   workspaceId: string,
-  campaignId: string
+  campaignId: string,
 ) {
   return db
     .select({
@@ -18,8 +18,8 @@ export async function getPendingKeptLeadsForCampaign(
         eq(leads.workspaceId, workspaceId),
         eq(leads.campaignId, campaignId),
         eq(leads.exclusionStatus, "kept"),
-        inArray(leads.researchStatus, ["pending", "failed"])
-      )
+        inArray(leads.researchStatus, ["pending", "failed"]),
+      ),
     );
 }
 
@@ -47,8 +47,8 @@ export async function getLeadForResearch(workspaceId: string, leadId: string) {
       campaigns,
       and(
         eq(leads.campaignId, campaigns.id),
-        eq(campaigns.workspaceId, workspaceId)
-      )
+        eq(campaigns.workspaceId, workspaceId),
+      ),
     )
     .where(and(eq(leads.workspaceId, workspaceId), eq(leads.id, leadId)))
     .limit(1);
@@ -56,126 +56,80 @@ export async function getLeadForResearch(workspaceId: string, leadId: string) {
   return row ?? null;
 }
 
-export async function markLeadResearchStatus(
+export function researchBudget(trial: boolean) {
+  const value = Number(
+    trial
+      ? (process.env.TRIAL_RESEARCH_CENTS ?? 300)
+      : (process.env.PAID_RESEARCH_CENTS ?? 10000),
+  );
+  return Number.isSafeInteger(value) && value >= 0 && value <= 2147483647
+    ? value
+    : 0;
+}
+export async function reserveResearch(
   workspaceId: string,
+  campaignId: string,
   leadId: string,
-  status: "pending" | "researching" | "ready_for_review" | "no_source" | "failed",
-  extraApiCostCents = 0
+  run: string,
+  stage: "search" | "draft",
 ) {
-  const safeExtra = Math.max(0, Math.round(extraApiCostCents));
-
-  const [updated] = await db
-    .update(leads)
-    .set({
-      researchStatus: status,
-      ...(safeExtra > 0
-        ? { apiCostCents: sql`${leads.apiCostCents} + ${safeExtra}` }
-        : {}),
-    })
-    .where(and(eq(leads.workspaceId, workspaceId), eq(leads.id, leadId)))
-    .returning();
-
-  return updated ?? null;
+  const { rows } = await db.execute(
+    sql`select reserve_research(${workspaceId},${campaignId},${leadId},${run},${stage},${researchBudget(true)},${researchBudget(false)}) ok`,
+  );
+  return rows[0]?.ok === true;
 }
 
-export async function addLeadApiCost(
+export async function failResearch(
   workspaceId: string,
+  campaignId: string,
   leadId: string,
-  extraApiCostCents: number
+  run: string,
 ) {
-  const safeExtra = Math.max(0, Math.round(extraApiCostCents));
-  if (safeExtra === 0) return null;
-
-  const [updated] = await db
+  await db
     .update(leads)
-    .set({
-      apiCostCents: sql`${leads.apiCostCents} + ${safeExtra}`,
-    })
-    .where(and(eq(leads.workspaceId, workspaceId), eq(leads.id, leadId)))
-    .returning({ id: leads.id, apiCostCents: leads.apiCostCents });
-
-  return updated ?? null;
+    .set({ researchStatus: "failed" })
+    .where(
+      and(
+        eq(leads.workspaceId, workspaceId),
+        eq(leads.campaignId, campaignId),
+        eq(leads.id, leadId),
+        eq(leads.researchRun, run),
+        eq(leads.researchStatus, "researching"),
+      ),
+    );
 }
 
 export async function saveLeadDraftAndComplete(
   workspaceId: string,
+  campaignId: string,
   leadId: string,
-  data: {
-    claim: string | null;
-    sourceUrl: string | null;
-    sourceSnippet: string | null;
-    touch1: string;
-    touch2: string;
-    touch3: string;
-    touch4: string;
-    extraApiCostCents: number;
-  }
+  run: string,
+  data: import("@/lib/research/draft").DraftSequenceOutput,
 ) {
-  const hasVerifiedSource = Boolean(data.sourceUrl);
-  const nextStatus = hasVerifiedSource ? "ready_for_review" : "no_source";
-  const safeExtra = Math.max(0, Math.round(data.extraApiCostCents));
-
-  // Enforce no-source-no-claim invariant right before writing to Postgres too.
-  const claimToStore = hasVerifiedSource ? data.claim : null;
-  const urlToStore = hasVerifiedSource ? data.sourceUrl : null;
-  const snippetToStore = hasVerifiedSource ? data.sourceSnippet : null;
-  const verifiedAt = hasVerifiedSource ? new Date() : null;
-
-  await db
-    .insert(drafts)
-    .values({
-      workspaceId,
-      leadId,
-      claim: claimToStore,
-      sourceUrl: urlToStore,
-      sourceSnippet: snippetToStore,
-      sourceVerifiedAt: verifiedAt,
-      touch1: data.touch1,
-      touch2: data.touch2,
-      touch3: data.touch3,
-      touch4: data.touch4,
-    })
-    .onConflictDoUpdate({
-      target: drafts.leadId,
-      set: {
-        claim: claimToStore,
-        sourceUrl: urlToStore,
-        sourceSnippet: snippetToStore,
-        sourceVerifiedAt: verifiedAt,
-        touch1: data.touch1,
-        touch2: data.touch2,
-        touch3: data.touch3,
-        touch4: data.touch4,
-        updatedAt: new Date(),
-      },
-      setWhere: eq(drafts.workspaceId, workspaceId),
-    });
-
-  const [updatedLead] = await db
-    .update(leads)
-    .set({
-      researchStatus: nextStatus,
-      apiCostCents:
-        safeExtra > 0
-          ? sql`${leads.apiCostCents} + ${safeExtra}`
-          : leads.apiCostCents,
-    })
-    .where(and(eq(leads.workspaceId, workspaceId), eq(leads.id, leadId)))
-    .returning();
-
-  return updatedLead ?? null;
+  const verified = !!(
+    data.claim &&
+    data.sourceUrl &&
+    data.sourceSnippet?.includes(data.claim)
+  );
+  await db.execute(sql`with completed as (
+ update leads set research_status=${verified ? "ready_for_review" : "no_source"}::research_status,updated_at=now() at time zone 'UTC'
+ where workspace_id=${workspaceId} and campaign_id=${campaignId} and id=${leadId} and research_run=${run} and research_status='researching'
+ returning workspace_id,id)
+ insert into drafts(workspace_id,lead_id,claim,source_url,source_snippet,source_verified_at,touch1,touch2,touch3,touch4)
+ select workspace_id,id,${verified ? data.claim : null},${verified ? data.sourceUrl : null},${verified ? data.sourceSnippet : null},case when ${verified} then now() at time zone 'UTC' end,
+ ${data.touch1},${data.touch2},${data.touch3},${data.touch4} from completed on conflict(lead_id) do nothing`);
 }
 
 export async function updateCampaignStatus(
   workspaceId: string,
   campaignId: string,
-  status: "draft" | "cleaning" | "researching" | "ready" | "pushed"
+  status: "draft" | "cleaning" | "researching" | "ready" | "pushed",
 ) {
   const [updated] = await db
     .update(campaigns)
     .set({ status })
     .where(
-      and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, campaignId))
+      and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, campaignId)),
     )
     .returning();
 
@@ -184,7 +138,7 @@ export async function updateCampaignStatus(
 
 export async function recomputeCampaignResearchStatus(
   workspaceId: string,
-  campaignId: string
+  campaignId: string,
 ) {
   const [remaining] = await db
     .select({
@@ -196,8 +150,8 @@ export async function recomputeCampaignResearchStatus(
         eq(leads.workspaceId, workspaceId),
         eq(leads.campaignId, campaignId),
         eq(leads.exclusionStatus, "kept"),
-        inArray(leads.researchStatus, ["pending", "researching"])
-      )
+        inArray(leads.researchStatus, ["pending", "researching"]),
+      ),
     );
 
   if ((remaining?.activeCount ?? 0) === 0) {
@@ -209,10 +163,11 @@ export async function recomputeCampaignResearchStatus(
 
 export async function getCampaignResearchSummary(
   workspaceId: string,
-  campaignId: string
+  campaignId: string,
 ) {
   const [row] = await db
     .select({
+      blocked: sql<number>`count(*) filter(where research_stage='blocked')::int`,
       pending: sql<number>`count(*) filter (where ${leads.researchStatus} = 'pending')::int`,
       researching: sql<number>`count(*) filter (where ${leads.researchStatus} = 'researching')::int`,
       ready_for_review: sql<number>`count(*) filter (where ${leads.researchStatus} = 'ready_for_review')::int`,
@@ -225,8 +180,8 @@ export async function getCampaignResearchSummary(
       and(
         eq(leads.workspaceId, workspaceId),
         eq(leads.campaignId, campaignId),
-        eq(leads.exclusionStatus, "kept")
-      )
+        eq(leads.exclusionStatus, "kept"),
+      ),
     );
 
   const pending = row?.pending ?? 0;
@@ -236,6 +191,7 @@ export async function getCampaignResearchSummary(
   const failed = row?.failed ?? 0;
 
   return {
+    blocked: row?.blocked ?? 0,
     pending,
     researching,
     readyForReview,

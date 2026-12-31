@@ -52,7 +52,7 @@ export async function createCampaignAction(input: {
       parsed.data.rows,
       parsed.data.mapping,
       alreadyContacted,
-      exclusionSets
+      exclusionSets,
     );
 
     const campaign = await createCampaignWithLeads(workspace.id, {

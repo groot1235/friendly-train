@@ -96,12 +96,14 @@ function getSafeExternalUrl(raw: string | null): string | null {
 }
 
 export function ReviewQueue({
+  quotaLabel,
   campaignId,
   campaignName,
   initialLeads,
 }: {
   campaignId: string;
   campaignName: string;
+  quotaLabel: string;
   initialLeads: ReviewQueueLead[];
 }) {
   const [leads, setLeads] = React.useState<ReviewQueueLead[]>(initialLeads);
@@ -164,10 +166,13 @@ export function ReviewQueue({
       : Math.min(selectedIndex, filteredLeads.length - 1);
   const activeLead = filteredLeads[safeIndex] ?? null;
 
+  const [bulkSize, setBulkSize] = React.useState(500);
   const approvableInView = React.useMemo(
     () =>
-      filteredLeads.filter((l) => l.reviewStatus !== "approved").slice(0, 500),
-    [filteredLeads],
+      filteredLeads
+        .filter((l) => l.reviewStatus !== "approved")
+        .slice(0, bulkSize),
+    [filteredLeads, bulkSize],
   );
 
   const reviewedCount = counts.approved + counts.rejected;
@@ -220,7 +225,7 @@ export function ReviewQueue({
         ),
       );
 
-      // If staying in a filter where the lead remains visible (e.g. All / No Source),
+      // If staying in a filter where the lead remains visible (e.g. All / No source),
       // advance manually to the next row.
       if (filter === "all" || filter === "no_source") {
         setSelectedIndex((idx) =>
@@ -260,7 +265,7 @@ export function ReviewQueue({
             ? `Approved ${lead.company || lead.email}.`
             : decision === "rejected"
               ? `Rejected (${REJECTION_REASON_LABELS[rejectionReason ?? "other"]}).`
-              : "Moved back to Needs Review.",
+              : "Moved back to Needs review.",
       });
     },
     [campaignId, filter, filteredLeads.length],
@@ -411,10 +416,10 @@ export function ReviewQueue({
   ]);
 
   const filterTabs: Array<{ key: FilterKey; label: string; count: number }> = [
-    { key: "needs_review", label: "Needs Review", count: counts.needsReview },
+    { key: "needs_review", label: "Needs review", count: counts.needsReview },
     { key: "approved", label: "Approved", count: counts.approved },
     { key: "rejected", label: "Rejected", count: counts.rejected },
-    { key: "no_source", label: "No Source", count: counts.noSource },
+    { key: "no_source", label: "No source", count: counts.noSource },
     { key: "all", label: "All", count: counts.total },
   ];
 
@@ -437,88 +442,69 @@ export function ReviewQueue({
           <h1 className="text-base font-semibold tracking-tight text-neutral-900">
             Review queue
           </h1>
-          <Button
-            className="ml-auto"
-            type="button"
-            variant="outline"
-            disabled={approvableInView.length === 0}
-            onClick={() => setBulkDialogOpen(true)}
-          >
-            <CheckCheck className="size-4 text-emerald-700 dark:text-emerald-300" />
-            Bulk approve ({approvableInView.length})
-          </Button>
+          {counts.total > 0 && (
+            <Button
+              className="ml-auto"
+              type="button"
+              variant="outline"
+              disabled={bulkSize > 0 && approvableInView.length === 0}
+              onClick={() => setBulkDialogOpen(true)}
+            >
+              <CheckCheck className="size-4 text-emerald-700 dark:text-emerald-300" />
+              Bulk approve ({approvableInView.length})
+            </Button>
+          )}
         </header>
+        <p className="text-xs text-muted-foreground">{quotaLabel}</p>
 
-        {/* Progress Pills + Bar */}
-        <div className="space-y-2 rounded-xl border border-border bg-card px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge
-                variant="outline"
-                className="border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-300 tabular-nums"
-              >
-                Needs Review: {counts.needsReview}
-              </Badge>
-              <Badge
-                variant="outline"
-                className="border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 tabular-nums"
-              >
-                Approved: {counts.approved}
-              </Badge>
-              <Badge
-                variant="outline"
-                className="border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 tabular-nums"
-              >
-                Rejected: {counts.rejected}
-              </Badge>
-              <Badge
-                variant="outline"
-                className="border-border bg-muted text-muted-foreground tabular-nums"
-              >
-                No Source: {counts.noSource}
-              </Badge>
-            </div>
-            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+        {counts.total > 0 && (
+          <div className="flex items-center gap-3">
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
               {reviewedCount}/{counts.total} reviewed ({progressPct}%)
             </span>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-[var(--workspace-chart)] transition-all duration-200"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-emerald-600 transition-all duration-200"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Filter Tabs & Feedback */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap items-center rounded-lg border border-border bg-muted/50 p-1">
-          {filterTabs.map((tab) => {
-            const active = filter === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => handleFilterChange(tab.key)}
-                className={cn(
-                  "rounded-md px-3 py-1.5 text-xs font-medium transition-colors tabular-nums",
-                  active
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {tab.label} ({tab.count})
-              </button>
-            );
-          })}
-        </div>
+        {counts.total > 0 && (
+          <div className="inline-flex flex-wrap items-center rounded-lg border border-border bg-muted/50 p-0.5">
+            {filterTabs.map((tab) => {
+              const active = filter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleFilterChange(tab.key)}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-xs font-medium transition-colors tabular-nums",
+                    active
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {tab.label} ({tab.count})
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {feedback && (
           <p
             className={cn(
               "text-xs font-medium",
-              feedback.type === "error" ? "text-rose-700 dark:text-rose-300" : "text-emerald-700 dark:text-emerald-300",
+              feedback.type === "error"
+                ? "text-rose-700 dark:text-rose-300"
+                : "text-emerald-700 dark:text-emerald-300",
             )}
           >
             {feedback.text}
@@ -530,7 +516,21 @@ export function ReviewQueue({
       {!activeLead ? (
         <Card className="border border-border bg-card ring-0">
           <CardContent className="flex flex-col items-center justify-center py-14 text-center">
-            {filter === "needs_review" ? (
+            {counts.total === 0 ? (
+              <>
+                <h2 className="text-base font-semibold">No drafts yet</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Start research on the campaign page. Drafts will appear here
+                  as they’re ready.
+                </p>
+                <Link
+                  href={`/campaigns/${campaignId}`}
+                  className={cn(buttonVariants({ size: "sm" }), "mt-4")}
+                >
+                  Back to campaign
+                </Link>
+              </>
+            ) : filter === "needs_review" ? (
               <>
                 <div className="inline-flex size-11 items-center justify-center rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
                   <ShieldCheck className="size-5" />
@@ -548,23 +548,23 @@ export function ReviewQueue({
                   </strong>
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Rejected drafts do not count toward your monthly quota.
+                  Rejecting a previously approved draft does not restore credit.
                 </p>
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
                   <Link
                     href={`/campaigns/${campaignId}/export`}
                     className={cn(
                       buttonVariants({ size: "default" }),
-                      "bg-emerald-700 text-white hover:bg-emerald-800",
+                      "bg-primary text-primary-foreground hover:bg-primary/90",
                     )}
                   >
-                    Push / Export Approved Leads
+                    Export campaign
                   </Link>
                   <Link
                     href={`/campaigns/${campaignId}`}
                     className={cn(buttonVariants({ variant: "outline" }))}
                   >
-                    Back to Campaign
+                    Back to campaign
                   </Link>
                 </div>
               </>
@@ -631,7 +631,7 @@ export function ReviewQueue({
                         variant="outline"
                         className="border-border bg-muted text-muted-foreground"
                       >
-                        No Source
+                        No source
                       </Badge>
                     )}
                     <Badge
@@ -657,7 +657,7 @@ export function ReviewQueue({
                                   }`
                                 : ""
                             }`
-                          : "Needs Review"}
+                          : "Needs review"}
                     </Badge>
                   </div>
                 </div>
@@ -905,18 +905,37 @@ export function ReviewQueue({
               {approvableInView.length === 1 ? "" : "s"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              This will mark all {approvableInView.length} unapproved lead
+              {quotaLabel}. This will mark the first {approvableInView.length}{" "}
+              unapproved lead
               {approvableInView.length === 1 ? "" : "s"} currently visible in
               this filter as <strong>Approved</strong>. Nothing sends
               automatically.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <label className="flex items-center justify-between gap-2 text-xs">
+            Maximum drafts (1–500)
+            <input
+              type="number"
+              min={1}
+              max={500}
+              value={bulkSize || ""}
+              onChange={(e) =>
+                setBulkSize(
+                  Math.min(
+                    500,
+                    Math.max(0, Math.floor(Number(e.target.value))),
+                  ),
+                )
+              }
+              className="h-8 w-24 rounded-md border bg-background px-2"
+            />
+          </label>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isBulkPending}>
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
-              disabled={isBulkPending}
+              disabled={isBulkPending || !approvableInView.length}
               onClick={() => void handleBulkApproveConfirm()}
               className="bg-emerald-700 text-white hover:bg-emerald-800"
             >

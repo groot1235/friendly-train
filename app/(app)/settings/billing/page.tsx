@@ -1,3 +1,4 @@
+import { workspaceRead } from "@/db/queries/workspaces";
 import { Suspense } from "react";
 import { requireWorkspaceContext } from "@/lib/auth";
 import {
@@ -12,12 +13,15 @@ async function BillingContent({
   searchParams: Promise<{ checkout?: string }>;
 }) {
   const resolvedSearchParams = await searchParams;
-  const { orgId } = await requireWorkspaceContext();
+  const { orgId, admin } = await requireWorkspaceContext();
   const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
-  const snapshot = await getWorkspaceQuotaSnapshot(workspace.id);
+  const snapshot = await workspaceRead(getWorkspaceQuotaSnapshot(workspace.id));
 
   return (
     <BillingPanel
+      admin={admin}
+      providerState={workspace.billingState}
+      label={snapshot.label}
       planStatus={snapshot.planStatus}
       monthlyQuota={snapshot.monthlyQuota}
       approvedCount={snapshot.approvedCount}
