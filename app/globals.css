@@ -52,7 +52,7 @@
 
 :root {
   --workspace-link: #2d52e6;
-  --workspace-chart: #5146e5;
+  --workspace-chart: #2d52e6;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -90,7 +90,7 @@
 .dark {
   color-scheme: dark;
   --workspace-link: #93adff;
-  --workspace-chart: #988aff;
+  --workspace-chart: #649aff;
   --color-neutral-50: #1e1f21;
   --color-neutral-100: #28292c;
   --color-neutral-200: #35363a;
@@ -144,4 +144,40 @@
   html {
     @apply font-sans;
   }
+}
+/* Campaigns and settings use the dashboard's compact control and table sizes. */
+.workspace-content {
+  --text-sm: 0.8125rem;
+  --radius: 0.5rem;
+}
+.workspace-content header {
+  border-color: var(--border);
+}
+.workspace-content [data-slot="card"] {
+  background: var(--background);
+  box-shadow: none;
+  border-radius: 12px;
+}
+.workspace-content [data-slot="card-title"]:not(.tabular-nums) {
+  font-size: 13px;
+  font-weight: 600;
+}
+.workspace-content :is([data-slot="card-description"], [data-slot="label"], [data-slot="button"], .group\/button, table) {
+  font-size: 13px;
+}
+.workspace-content [data-slot="card-footer"] {
+  padding-block: 12px;
+  background-color: var(--color-neutral-50);
+}
+.workspace-content table th {
+  height: 34px;
+  background: var(--color-neutral-50);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.workspace-content table :is(td, th) {
+  padding-inline: 12px;
+}
+.workspace-content table :is(td, th):not(:last-child) {
+  border-right: 1px solid var(--border);
 }

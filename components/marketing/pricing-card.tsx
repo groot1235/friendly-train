@@ -1,3 +1,5 @@
+import { Show } from "@clerk/nextjs";
+import { Suspense } from "react";
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { cn } from "cn";
@@ -12,13 +14,13 @@ import {
 } from "@/components/ui/card";
 
 const includedFeatures = [
-  "Up to 1,000 reviewed leads / month",
-  "3 team seats included",
+  "Up to 1,000 approved leads per billing cycle",
+  "Maximum 3 team seats",
   "Live public source URL next to every factual claim",
-  "Keyboard review queue (J approve, E edit, K skip)",
+  "Keyboard review queue (J approve, E edit, K reject)",
   "Direct Smartlead API push (approved leads only)",
-  "Pause any month — 1-click cancel anytime",
-  "No charge for rejected drafts",
+  "Pause or schedule cancellation in Billing",
+  "Rejected and skipped drafts do not consume approvals",
   "Export CSV forever (even after cancel)",
 ];
 
@@ -36,7 +38,9 @@ export function PricingCard() {
           <span className="text-4xl font-bold tracking-tight text-foreground tabular-nums">
             $149
           </span>
-          <span className="text-sm text-muted-foreground">/ month flat</span>
+          <span className="text-sm text-muted-foreground">
+            /month per workspace
+          </span>
         </div>
         <CardDescription>
           One predictable price for outbound teams and agencies running real
@@ -56,7 +60,8 @@ export function PricingCard() {
                 className="mt-0.5 size-4 shrink-0 text-emerald-700"
               />
               <span>
-                {feature === "No charge for rejected drafts" ||
+                {feature ===
+                  "Rejected and skipped drafts do not consume approvals" ||
                 feature === "Export CSV forever (even after cancel)" ? (
                   <strong className="font-semibold">{feature}</strong>
                 ) : (
@@ -69,15 +74,30 @@ export function PricingCard() {
       </CardContent>
 
       <CardFooter className="flex-col items-stretch gap-3 border-t border-border bg-muted/40 pt-5 pb-5">
-        <Link
-          href="/sign-up"
-          className={cn(buttonVariants({ size: "lg" }), "w-full justify-center")}
-        >
-          Start Free 50-Lead Test
-        </Link>
-        <p className="text-center text-xs text-muted-foreground">
-          No credit card required for your first 50 leads.
-        </p>
+        <Suspense>
+          <Show when="signed-in">
+            <Link
+              href="/settings/billing"
+              className={buttonVariants({ size: "lg" })}
+            >
+              Manage workspace billing
+            </Link>
+          </Show>
+          <Show when="signed-out">
+            <Link
+              href="/sign-up"
+              className={cn(
+                buttonVariants({ size: "lg" }),
+                "w-full justify-center",
+              )}
+            >
+              Try 50 approvals free
+            </Link>
+            <p className="text-center text-xs text-muted-foreground">
+              No credit card required for your 50 lifetime free approvals.
+            </p>
+          </Show>
+        </Suspense>
       </CardFooter>
     </Card>
   );

@@ -40,6 +40,7 @@ export function SmartleadSettings({
   const [apiKey, setApiKey] = React.useState("");
   const [maskedHint, setMaskedHint] = React.useState<string | null>(null);
   const [isSaving, setIsSaving] = React.useState(false);
+  const [testStatus, setTestStatus] = React.useState("Key saved");
   const [isTesting, setIsTesting] = React.useState(false);
   const [isDisconnecting, setIsDisconnecting] = React.useState(false);
   const [disconnectOpen, setDisconnectOpen] = React.useState(false);
@@ -62,6 +63,7 @@ export function SmartleadSettings({
     }
 
     setConnected(true);
+    setTestStatus("Key saved");
     setMaskedHint(result.maskedHint);
     setApiKey("");
     setMessage({
@@ -76,6 +78,7 @@ export function SmartleadSettings({
 
     const result = await testSmartleadKeyAction();
     setIsTesting(false);
+    setTestStatus(result.ok ? "Connection verified" : "Test failed");
 
     if (!result.ok) {
       setMessage({ type: "error", text: result.error });
@@ -112,23 +115,24 @@ export function SmartleadSettings({
         <div className="space-y-1">
           <CardTitle className="flex items-center gap-2 text-sm font-semibold">
             <KeyRound className="size-4 text-muted-foreground" />
-            Smartlead API Key
+            Smartlead API key
           </CardTitle>
           <CardDescription>
-            Stored encrypted at rest with AES-256-GCM. Never sent back to the
-            browser and used strictly to push leads you approve.
+            In Smartlead, open Settings → API Key. Copy your key, save it here,
+            then choose Test connection. We encrypt it at rest and use it to
+            check access, list campaigns and upload approved leads on request.
           </CardDescription>
         </div>
 
         <Badge
           variant="outline"
           className={cn(
-            connected
+            connected && testStatus === "Connection verified"
               ? "border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
               : "border-border bg-muted text-muted-foreground",
           )}
         >
-          {connected ? "Connected" : "Not connected"}
+          {isTesting ? "Testing…" : connected ? testStatus : "Not connected"}
         </Badge>
       </CardHeader>
 
@@ -161,6 +165,7 @@ export function SmartleadSettings({
 
           {message && (
             <p
+              role="status"
               className={cn(
                 "flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium",
                 message.type === "error"
@@ -182,7 +187,7 @@ export function SmartleadSettings({
           <Button
             type="submit"
             form="smartlead-key-form"
-            disabled={isSaving || !apiKey.trim()}
+            disabled={isTesting || isSaving || !apiKey.trim()}
           >
             {isSaving ? (
               <>
@@ -198,7 +203,7 @@ export function SmartleadSettings({
           <Button
             type="button"
             variant="outline"
-            disabled={!connected || isTesting}
+            disabled={!connected || isSaving || isTesting}
             onClick={handleTest}
           >
             {isTesting ? (
@@ -207,7 +212,7 @@ export function SmartleadSettings({
                 Testing...
               </>
             ) : (
-              "Test Connection"
+              "Test connection"
             )}
           </Button>
         </div>
@@ -217,6 +222,7 @@ export function SmartleadSettings({
             type="button"
             variant="ghost"
             size="sm"
+            disabled={isSaving || isTesting}
             onClick={() => setDisconnectOpen(true)}
             className="text-muted-foreground hover:text-destructive"
           >

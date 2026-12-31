@@ -14,14 +14,14 @@ export function DashboardEmptyState({
         "flex flex-col items-center justify-center bg-background px-6 text-center",
         embedded
           ? "h-full py-4"
-          : "min-h-[320px] rounded-xl border border-border py-10"
+          : "min-h-[320px] rounded-xl border border-border py-10",
       )}
     >
       <div
         aria-hidden
         className={cn(
           "relative grid h-24 w-44 place-items-center",
-          embedded ? "mb-2 scale-90" : "mb-4"
+          embedded ? "mb-2 scale-90" : "mb-4",
         )}
       >
         {[-12, 12, 0].map((angle) => (
@@ -53,7 +53,7 @@ export function DashboardEmptyState({
       <h2
         className={cn(
           "font-semibold tracking-tight text-foreground",
-          embedded ? "mt-1 text-[17px]" : "mt-4 text-[20px]"
+          embedded ? "mt-1 text-[17px]" : "mt-4 text-[20px]",
         )}
       >
         Create your first campaign
@@ -63,7 +63,12 @@ export function DashboardEmptyState({
         approved emails to Smartlead.
       </p>
 
-      <div className={cn("flex flex-col items-center gap-2", embedded ? "mt-3.5" : "mt-5")}>
+      <div
+        className={cn(
+          "flex flex-col items-center gap-2",
+          embedded ? "mt-3.5" : "mt-5",
+        )}
+      >
         <Link
           href="/campaigns/new"
           className={cn(
@@ -75,6 +80,33 @@ export function DashboardEmptyState({
           New campaign
         </Link>
 
+        <a
+          download
+          href="/unscrib-sample.csv"
+          className="text-sm underline underline-offset-4"
+        >
+          Download sample CSV
+        </a>
+        <ol className="my-3 list-decimal space-y-2 pl-5 text-left text-sm">
+          <li>Describe your offer and audience.</li>
+          <li>Import a CSV and check exclusions.</li>
+          <li>Start research and review each draft.</li>
+        </ol>
+        <details className="w-full max-w-sm rounded-lg border p-3 text-left text-sm">
+          <summary className="cursor-pointer font-medium">
+            Preview a fictional campaign
+          </summary>
+          <p className="mt-3">Studio outreach · 3 rows · 2 unique leads</p>
+          <p className="mt-1 text-muted-foreground">
+            Mina Park · Example Studio · Duplicate removed
+          </p>
+          <p className="text-muted-foreground">
+            Lee Chen · Example Labs · Ready for research
+          </p>
+          <p className="mt-2 text-xs">
+            Preview only. Nothing is saved or sent.
+          </p>
+        </details>
         <Link
           href="/settings/exclusions"
           className="text-[12.5px] text-muted-foreground transition-colors duration-150 hover:text-foreground"

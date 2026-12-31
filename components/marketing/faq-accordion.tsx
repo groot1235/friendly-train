@@ -12,13 +12,13 @@ const faqs = [
     value: "free-trial",
     question: "Can I try Unscrib with my own list?",
     answer:
-      "Start with 50 leads free. Upload a CSV, review drafts alongside their sources and download your results. You only need a Smartlead account if you want to push approved leads directly.",
+      "Each workspace gets 50 lifetime free approvals. Upload a CSV, review drafts alongside their sources and download your results. You only need a Smartlead account if you want to push approved leads directly.",
   },
   {
     value: "auto-send",
     question: "Does Unscrib send emails automatically?",
     answer:
-      "Never. Nothing leaves Unscrib without a human clicking Approve. Once approved, you push only those rows to your own Smartlead (or export CSV for Instantly) mailboxes, which handle sending.",
+      "Unscrib does not send email. You can upload approved rows to a paused or draft Smartlead campaign. Your CSV export includes all rows and their review status.",
   },
   {
     value: "no-source",
@@ -28,9 +28,9 @@ const faqs = [
   },
   {
     value: "rejected-quota",
-    question: "Do rejected drafts count toward my 1,000-lead quota?",
+    question: "How do paid approvals work?",
     answer:
-      "No. You only pay for drafts that pass your team’s review. Skipped or rejected drafts do not count against your monthly 1,000-lead quota.",
+      "For $149/month per workspace, up to 3 teammates share 1,000 approved leads per billing cycle. Rejected and skipped drafts do not consume approvals. Reversing an approval does not refund a credit.",
   },
   {
     value: "cancel-data",

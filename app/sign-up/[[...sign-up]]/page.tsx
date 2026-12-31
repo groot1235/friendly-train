@@ -8,8 +8,8 @@ import { LogoMark } from "@/components/brand/logo";
 async function SignUpContent() {
   const { userId, orgId } = await auth();
 
-  if (userId && orgId) {
-    redirect("/dashboard");
+  if (userId) {
+    redirect(orgId?"/dashboard":"/select-org");
   }
 
   return (

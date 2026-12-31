@@ -1,7 +1,11 @@
+import { workspaceRead } from "@/db/queries/workspaces";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { requireWorkspaceContext } from "@/lib/auth";
-import { getOrCreateWorkspaceByClerkOrgId } from "@/db/queries/workspaces";
+import {
+  getWorkspaceQuotaSnapshot,
+  getOrCreateWorkspaceByClerkOrgId,
+} from "@/db/queries/workspaces";
 import { getCampaignById } from "@/db/queries/campaigns";
 import { listReviewLeadsForCampaign } from "@/db/queries/review";
 import { campaignIdSchema } from "@/lib/validators/campaigns";
@@ -24,12 +28,19 @@ async function ReviewQueueContent({
   const { orgId } = await requireWorkspaceContext();
   const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
 
-  const campaign = await getCampaignById(workspace.id, parsedId.data);
+  const campaign = await workspaceRead(
+    getCampaignById(workspace.id, parsedId.data),
+  );
   if (!campaign) {
     notFound();
   }
 
-  const rows = await listReviewLeadsForCampaign(workspace.id, campaign.id);
+  const [rows, quota] = await workspaceRead(
+    Promise.all([
+      listReviewLeadsForCampaign(workspace.id, campaign.id),
+      getWorkspaceQuotaSnapshot(workspace.id),
+    ]),
+  );
 
   const initialLeads: ReviewQueueLead[] = rows.map((row) => ({
     id: row.id,
@@ -57,6 +68,7 @@ async function ReviewQueueContent({
     <ReviewQueue
       campaignId={campaign.id}
       campaignName={campaign.name}
+      quotaLabel={quota.label}
       initialLeads={initialLeads}
     />
   );

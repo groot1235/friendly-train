@@ -17,6 +17,7 @@ async function ShellWithQuota({ children }: { children: React.ReactNode }) {
       const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
       const snapshot = await getWorkspaceQuotaSnapshot(workspace.id);
       quota = {
+        label: snapshot.label,
         planStatus: snapshot.planStatus,
         approvedCount: snapshot.approvedCount,
         approvalLimit: snapshot.monthlyQuota,
@@ -29,7 +30,12 @@ async function ShellWithQuota({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AppShell quota={quota} initialDark={initialDark}>
+    <AppShell
+      expectedOrg={orgId}
+      key={orgId}
+      quota={quota}
+      initialDark={initialDark}
+    >
       {children}
     </AppShell>
   );

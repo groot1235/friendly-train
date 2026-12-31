@@ -9,7 +9,7 @@ import { campaignIdSchema } from "@/lib/validators/campaigns";
 function sanitizeCsvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
   const str = String(value);
-  if (/^[=+\-@\t\r]/.test(str)) {
+  if (/^(?:[\t\r\n]|[\s\u0000-\u001f]*[=+\-@＝＋－＠])/.test(str)) {
     return `'${str}`;
   }
   return str;
@@ -26,7 +26,7 @@ function slugifyFilename(name: string): string {
 
 export async function GET(
   _req: Request,
-  context: { params: Promise<{ id: string }> }
+  context: { params: Promise<{ id: string }> },
 ) {
   try {
     const { orgId } = await requireWorkspaceContext({
@@ -41,7 +41,7 @@ export async function GET(
     if (!parsedId.success) {
       return NextResponse.json(
         { error: "Invalid campaign ID." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -49,15 +49,29 @@ export async function GET(
     if (!campaign) {
       return NextResponse.json(
         { error: "Campaign not found." },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
     const rows = await listExportRowsForCampaign(workspace.id, campaign.id);
 
     const formatted = rows.map((row) => ({
+      campaign_id: campaign.id,
+      campaign_name: sanitizeCsvCell(campaign.name),
+      offer: sanitizeCsvCell(campaign.offer),
+      icp: sanitizeCsvCell(campaign.icp),
+      tone_notes: sanitizeCsvCell(campaign.toneNotes),
+      campaign_status: campaign.status,
+      lead_id: row.id,
+      original_row: JSON.stringify(row.raw),
+      created_at: row.created.toISOString(),
+      source_verified_at: row.verified?.toISOString(),
+      edited_at: row.edited?.toISOString(),
+      smartlead_campaign: sanitizeCsvCell(
+        row.destination ?? campaign.smartleadCampaignId,
+      ),
       email: sanitizeCsvCell(
-        row.email.startsWith("__invalid_row_") ? "" : row.email
+        row.email.startsWith("__invalid_row_") ? "" : row.email,
       ),
       first_name: sanitizeCsvCell(row.firstName),
       last_name: sanitizeCsvCell(row.lastName),
@@ -78,14 +92,14 @@ export async function GET(
       touch_4: sanitizeCsvCell(row.touch4),
       api_cost_cents: sanitizeCsvCell(row.apiCostCents),
       pushed_to_smartlead_at: sanitizeCsvCell(
-        row.pushedToSmartleadAt ? row.pushedToSmartleadAt.toISOString() : ""
+        row.pushedToSmartleadAt ? row.pushedToSmartleadAt.toISOString() : "",
       ),
     }));
 
     const csv = Papa.unparse(formatted);
     const filename = `unscrib-${slugifyFilename(campaign.name)}.csv`;
 
-    return new NextResponse(csv, {
+    return new NextResponse("\uFEFF" + csv, {
       status: 200,
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
@@ -97,12 +111,12 @@ export async function GET(
     if (error instanceof WorkspaceAuthError) {
       return NextResponse.json(
         { error: error.message },
-        { status: error.status }
+        { status: error.status },
       );
     }
     return NextResponse.json(
       { error: "Could not export campaign CSV." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

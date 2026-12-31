@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireWorkspaceContext, WorkspaceAuthError } from "@/lib/auth";
 import { getOrCreateWorkspaceByClerkOrgId } from "@/db/queries/workspaces";
 import {
+  ApprovalError,
   bulkApproveLeads,
   updateDraftTouches,
   updateLeadReviewStatus,
@@ -18,7 +19,11 @@ import {
 } from "@/lib/validators/review";
 
 export type ReviewLeadActionResult =
-  | { ok: true; reviewStatus: "approved" | "rejected" | "needs_review"; rejectionReason: string | null }
+  | {
+      ok: true;
+      reviewStatus: "approved" | "rejected" | "needs_review";
+      rejectionReason: string | null;
+    }
   | { ok: false; error: string };
 
 export type SaveDraftEditsResult =
@@ -33,10 +38,11 @@ function revalidateReviewRoutes(campaignId: string) {
   revalidatePath(`/campaigns/${campaignId}/review`);
   revalidatePath(`/campaigns/${campaignId}`);
   revalidatePath("/dashboard");
+  revalidatePath("/", "layout");
 }
 
 export async function reviewLeadAction(
-  input: ReviewLeadInput
+  input: ReviewLeadInput,
 ): Promise<ReviewLeadActionResult> {
   try {
     const parsed = reviewLeadActionSchema.safeParse(input);
@@ -57,7 +63,7 @@ export async function reviewLeadAction(
       parsed.data.campaignId,
       parsed.data.leadId,
       parsed.data.decision,
-      parsed.data.rejectionReason
+      parsed.data.rejectionReason,
     );
 
     if (!updated) {
@@ -72,7 +78,7 @@ export async function reviewLeadAction(
       rejectionReason: updated.rejectionReason,
     };
   } catch (error) {
-    if (error instanceof WorkspaceAuthError) {
+    if (error instanceof WorkspaceAuthError || error instanceof ApprovalError) {
       return { ok: false, error: error.message };
     }
     return {
@@ -83,7 +89,7 @@ export async function reviewLeadAction(
 }
 
 export async function saveDraftEditsAction(
-  input: SaveDraftEditsInput
+  input: SaveDraftEditsInput,
 ): Promise<SaveDraftEditsResult> {
   try {
     const parsed = saveDraftEditsSchema.safeParse(input);
@@ -109,7 +115,7 @@ export async function saveDraftEditsAction(
         touch2: parsed.data.touch2,
         touch3: parsed.data.touch3,
         touch4: parsed.data.touch4,
-      }
+      },
     );
 
     if (!updated) {
@@ -123,7 +129,7 @@ export async function saveDraftEditsAction(
       editedAt: (updated.editedAt ?? new Date()).toISOString(),
     };
   } catch (error) {
-    if (error instanceof WorkspaceAuthError) {
+    if (error instanceof WorkspaceAuthError || error instanceof ApprovalError) {
       return { ok: false, error: error.message };
     }
     return {
@@ -134,7 +140,7 @@ export async function saveDraftEditsAction(
 }
 
 export async function bulkApproveAction(
-  input: BulkApproveInput
+  input: BulkApproveInput,
 ): Promise<BulkApproveResult> {
   try {
     const parsed = bulkApproveSchema.safeParse(input);
@@ -153,14 +159,14 @@ export async function bulkApproveAction(
     const { updatedCount } = await bulkApproveLeads(
       workspace.id,
       parsed.data.campaignId,
-      parsed.data.leadIds
+      parsed.data.leadIds,
     );
 
     revalidateReviewRoutes(parsed.data.campaignId);
 
     return { ok: true, updatedCount };
   } catch (error) {
-    if (error instanceof WorkspaceAuthError) {
+    if (error instanceof WorkspaceAuthError || error instanceof ApprovalError) {
       return { ok: false, error: error.message };
     }
     return {

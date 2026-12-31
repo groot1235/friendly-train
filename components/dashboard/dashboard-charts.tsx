@@ -105,7 +105,7 @@ function Imports({ overview, today }: Props) {
           <defs>
             <linearGradient id="imports" x2="0" y2="1">
               <stop stopColor="var(--workspace-chart)" stopOpacity=".25" />
-              <stop offset="1" stopColor="#5346ee" stopOpacity=".015" />
+              <stop offset="1" stopColor="var(--workspace-chart)" stopOpacity=".015" />
             </linearGradient>
           </defs>
           <path d={path + " L100 100 H0 Z"} fill="url(#imports)" />
@@ -132,7 +132,7 @@ function Imports({ overview, today }: Props) {
           >
             {hover === i && (
               <span
-                className="absolute size-2 -translate-1/2 rounded-full bg-indigo-600 ring-2 ring-background"
+                className="absolute size-2 -translate-1/2 rounded-full bg-[var(--workspace-chart)] ring-2 ring-background"
                 style={{
                   left: i === 0 ? "0%" : i === days - 1 ? "100%" : "50%",
                   top: y(i) + "%",
@@ -198,7 +198,7 @@ function Ranking({ overview }: Pick<Props, "overview">) {
               <CampaignMark name={c.name} small />
               <span className="relative truncate rounded bg-neutral-50 px-2 py-1 text-[11.5px] font-medium group-hover:underline">
                 <span
-                  className="absolute inset-y-0 left-0 rounded border-r-2 border-indigo-500 bg-indigo-500"
+                  className="absolute inset-y-0 left-0 rounded border-r-2 border-[var(--workspace-chart)] bg-[var(--workspace-chart)]"
                   style={{
                     width: (c[key] / ranked[0][key]) * 100 + "%",
                     opacity: 0.34 - i * 0.04,

@@ -1,3 +1,4 @@
+import { workspaceRead } from "@/db/queries/workspaces";
 import { Suspense } from "react";
 import { requireWorkspaceContext } from "@/lib/auth";
 import {
@@ -7,10 +8,19 @@ import {
 import { SmartleadSettings } from "@/components/integrations/smartlead-settings";
 
 async function IntegrationsContent() {
-  const { orgId } = await requireWorkspaceContext();
+  const { orgId, admin } = await requireWorkspaceContext();
   const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
-  const { connected } = await getWorkspaceSmartleadKeyStatus(workspace.id);
+  const { connected } = await workspaceRead(
+    getWorkspaceSmartleadKeyStatus(workspace.id),
+  );
 
+  if (!admin)
+    return (
+      <p className="text-xs">
+        {connected ? "Smartlead key saved." : "Smartlead disconnected."} Ask a
+        workspace administrator to change this integration.
+      </p>
+    );
   return <SmartleadSettings initialConnected={connected} />;
 }
 

@@ -120,9 +120,7 @@ export function classifyCsvLeads(
       reason = "missing_website";
     }
 
-    // Keep unique index safe on (campaignId, email) for invalid empty emails too.
-    const storedEmail =
-      rawEmail || `__invalid_row_${i + 1}__`;
+    const storedEmail=rawEmail;
 
     if (rawEmail && isValidEmail(rawEmail)) {
       seenEmails.add(rawEmail);

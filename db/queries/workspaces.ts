@@ -29,56 +29,65 @@ async function resolveWorkspace(clerkOrgId: string) {
   return workspace;
 }
 
-function transientConnectionError(error: unknown): boolean {
+export function transientConnectionError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  if ("code" in error && typeof error.code === "string" &&
-      /^(08[0-9A-Z]{3}|57P0[123]|53300|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|UND_ERR_(CONNECT_TIMEOUT|SOCKET))$/.test(error.code)) return true;
-  if (error instanceof TypeError && error.message === "fetch failed") return true;
-  return transientConnectionError(error.cause) ||
-    ("sourceError" in error && transientConnectionError(error.sourceError));
+  if (
+    "code" in error &&
+    typeof error.code === "string" &&
+    /^(0800[136]|57P0[123]|53300|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|UND_ERR_(CONNECT_TIMEOUT|SOCKET))$/.test(
+      error.code,
+    )
+  )
+    return true;
+  if (error.name === "TimeoutError") return true;
+  return (
+    transientConnectionError(error.cause) ||
+    ("sourceError" in error && transientConnectionError(error.sourceError))
+  );
+}
+
+// Do not let Drizzle's SQL and parameter-bearing errors escape server renders or job steps.
+export async function workspaceRead<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request;
+  } catch (error) {
+    console.warn("workspace.read_failed", {
+      transient: transientConnectionError(error),
+    });
+    throw new Error("Workspace data unavailable");
+  }
 }
 
 // React shares this lookup across the layout and page for this request only.
-export const getOrCreateWorkspaceByClerkOrgId = cache(async (clerkOrgId: string) => {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await resolveWorkspace(clerkOrgId);
-    } catch (error) {
-      if (attempt >= 2 || !transientConnectionError(error)) throw error;
-      await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
+export const getOrCreateWorkspaceByClerkOrgId = cache(
+  async (clerkOrgId: string) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await resolveWorkspace(clerkOrgId);
+      } catch (error) {
+        const transient = transientConnectionError(error);
+        const cause = error instanceof Error ? error.cause : null;
+        const code =
+          cause instanceof Error &&
+          "code" in cause &&
+          typeof cause.code === "string" &&
+          /^(?:[0-9A-Z]{5}|ECONNRESET|ETIMEDOUT)$/.test(cause.code)
+            ? cause.code
+            : "unclassified";
+        console.warn("workspace.lookup", { attempt, transient, code });
+        if (attempt >= 2 || !transient)
+          throw new Error("Workspace temporarily unavailable");
+        await new Promise((resolve) =>
+          setTimeout(resolve, 300 * (attempt + 1)),
+        );
+      }
     }
-  }
-});
-
-export async function getWorkspaceDashboardStats(workspaceId: string) {
-  const [counts] = await db
-    .select({
-      approvedCount: sql<number>`count(*) filter (where ${leads.reviewStatus} = 'approved')::int`,
-      rejectedCount: sql<number>`count(*) filter (where ${leads.reviewStatus} = 'rejected')::int`,
-    })
-    .from(leads)
-    .where(eq(leads.workspaceId, workspaceId));
-
-  const workspaceCampaigns = await listCampaignsByWorkspace(workspaceId);
-
-  const approvedCount = counts?.approvedCount ?? 0;
-  const rejectedCount = counts?.rejectedCount ?? 0;
-  const reviewedTotal = approvedCount + rejectedCount;
-  const approvalRate =
-    reviewedTotal > 0 ? Math.round((approvedCount / reviewedTotal) * 100) : null;
-
-  return {
-    approvedCount,
-    rejectedCount,
-    totalCampaigns: workspaceCampaigns.length,
-    approvalRate,
-    campaigns: workspaceCampaigns,
-  };
-}
+  },
+);
 
 export async function setWorkspaceSmartleadKey(
   workspaceId: string,
-  encryptedKey: string | null
+  encryptedKey: string | null,
 ) {
   const [updated] = await db
     .update(workspaces)
@@ -115,84 +124,62 @@ export async function getWorkspaceSmartleadKeyEncrypted(workspaceId: string) {
   return row?.encryptedKey ?? null;
 }
 
-export async function updateWorkspaceBilling(
-  workspaceId: string,
-  data: {
-    planStatus: "trial" | "active" | "paused" | "canceled";
-    monthlyQuota?: number;
-    dodoCustomerId?: string | null;
-    dodoSubscriptionId?: string | null;
-  }
-) {
-  // Data ownership invariant: never delete workspace, campaigns, leads, drafts, or source URLs.
-  const [updated] = await db
-    .update(workspaces)
-    .set({
-      planStatus: data.planStatus,
-      ...(data.monthlyQuota !== undefined
-        ? { monthlyQuota: data.monthlyQuota }
-        : {}),
-      ...(data.dodoCustomerId !== undefined
-        ? { dodoCustomerId: data.dodoCustomerId }
-        : {}),
-      ...(data.dodoSubscriptionId !== undefined
-        ? { dodoSubscriptionId: data.dodoSubscriptionId }
-        : {}),
-    })
-    .where(eq(workspaces.id, workspaceId))
-    .returning();
-
-  return updated ?? null;
-}
-
-export async function getWorkspaceByDodoSubscriptionId(subscriptionId: string) {
-  const [row] = await db
-    .select()
-    .from(workspaces)
-    .where(eq(workspaces.dodoSubscriptionId, subscriptionId))
-    .limit(1);
-
-  return row ?? null;
-}
-
-export async function getWorkspaceQuotaSnapshot(workspaceId: string) {
-  const [workspace] = await db
-    .select({
-      planStatus: workspaces.planStatus,
-      monthlyQuota: workspaces.monthlyQuota,
-      dodoCustomerId: workspaces.dodoCustomerId,
-      dodoSubscriptionId: workspaces.dodoSubscriptionId,
-    })
-    .from(workspaces)
-    .where(eq(workspaces.id, workspaceId))
-    .limit(1);
-
-  const [counts] = await db
-    .select({
-      approvedCount: sql<number>`count(*) filter (where ${leads.reviewStatus} = 'approved')::int`,
-      needsReviewCount: sql<number>`count(*) filter (where ${leads.exclusionStatus} = 'kept' and ${leads.researchStatus} in ('ready_for_review', 'no_source') and ${leads.reviewStatus} = 'needs_review' and ${drafts.id} is not null)::int`,
-    })
-    .from(leads)
-    .leftJoin(
-      drafts,
-      and(eq(drafts.leadId, leads.id), eq(drafts.workspaceId, workspaceId))
-    )
-    .where(eq(leads.workspaceId, workspaceId));
-
-  const monthlyQuota = workspace?.monthlyQuota ?? 50;
-  const approvedCount = counts?.approvedCount ?? 0;
-  const needsReviewCount = counts?.needsReviewCount ?? 0;
-
+export const getWorkspaceQuotaSnapshot = cache(async (workspaceId: string) => {
+  const {
+    rows: [row],
+  } = await db.execute<{
+    plan_status: "trial" | "active" | "paused" | "canceled";
+    used: number;
+    capacity: number;
+    available: boolean;
+    pending: number;
+    period_end: string | null;
+    billing_state: string | null;
+    cancel_scheduled: boolean;
+    reconcile_usage: boolean;
+    dodo_customer_id: string | null;
+    dodo_subscription_id: string | null;
+  }>(sql`select w.plan_status,w.period_end,w.billing_state,w.cancel_scheduled,w.reconcile_usage,
+    w.dodo_customer_id,w.dodo_subscription_id,q.*,
+    (select count(*)::int from leads l join drafts d on d.lead_id=l.id and d.workspace_id=w.id
+     where l.workspace_id=w.id and l.exclusion_status='kept' and l.research_status in ('ready_for_review','no_source')
+     and l.review_status='needs_review') pending
+    from workspaces w cross join lateral workspace_allowance(w,now()) q where w.id=${workspaceId}`);
+  if (!row) throw new Error("Workspace unavailable");
+  const remainingQuota = row.available
+    ? Math.max(0, row.capacity - row.used)
+    : 0;
+  const end =
+    row.period_end &&
+    new Date(row.period_end).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+  const detail = row.reconcile_usage
+    ? "Usage needs reconciliation"
+    : !row.available
+      ? row.plan_status === "active"
+        ? "Period ended · awaiting verification"
+        : (row.billing_state || row.plan_status).replaceAll("_", " ")
+      : end
+        ? (row.cancel_scheduled ? "Ends " : "Renews ") + end + " UTC"
+        : "Lifetime trial";
   return {
-    planStatus: workspace?.planStatus ?? "trial",
-    monthlyQuota,
-    approvedCount,
-    needsReviewCount,
-    remainingQuota: Math.max(0, monthlyQuota - approvedCount),
-    dodoCustomerId: workspace?.dodoCustomerId ?? null,
-    dodoSubscriptionId: workspace?.dodoSubscriptionId ?? null,
+    planStatus:
+      !row.available && row.plan_status === "active"
+        ? ("paused" as const)
+        : row.plan_status,
+    monthlyQuota: row.capacity,
+    approvedCount: row.used,
+    remainingQuota,
+    needsReviewCount: row.pending,
+    label:
+      detail + " · " + remainingQuota.toLocaleString("en-US") + " remaining",
+    dodoCustomerId: row.dodo_customer_id,
+    dodoSubscriptionId: row.dodo_subscription_id,
   };
-}
+});
 
 export interface DashboardCampaignRow {
   id: string;
@@ -218,6 +205,7 @@ export interface DashboardCampaignRow {
 export interface DashboardOverview {
   planStatus: "trial" | "active" | "paused" | "canceled";
   approvalLimit: number;
+  usage: number;
   totalCampaigns: number;
   researchingCampaigns: number;
   campaignsNeedingReview: number;
@@ -231,18 +219,12 @@ export interface DashboardOverview {
 }
 
 export async function getWorkspaceDashboardOverview(
-  workspaceId: string
+  workspaceId: string,
 ): Promise<DashboardOverview> {
-  const [workspace] = await db
-    .select({
-      planStatus: workspaces.planStatus,
-      monthlyQuota: workspaces.monthlyQuota,
-    })
-    .from(workspaces)
-    .where(eq(workspaces.id, workspaceId))
-    .limit(1);
-
-  const campaignRows = await listCampaignsByWorkspace(workspaceId);
+  const [workspace, campaignRows] = await Promise.all([
+    getWorkspaceQuotaSnapshot(workspaceId),
+    listCampaignsByWorkspace(workspaceId),
+  ]);
 
   const aggRows =
     campaignRows.length === 0
@@ -260,15 +242,15 @@ export async function getWorkspaceDashboardOverview(
             approvedCount: sql<number>`count(*) filter (where ${leads.reviewStatus} = 'approved')::int`,
             rejectedCount: sql<number>`count(*) filter (where ${leads.reviewStatus} = 'rejected')::int`,
             pushedCount: sql<number>`count(*) filter (where ${leads.pushedToSmartleadAt} is not null)::int`,
-            unpushedApprovedCount: sql<number>`count(*) filter (where ${leads.exclusionStatus} = 'kept' and ${leads.reviewStatus} = 'approved' and ${leads.pushedToSmartleadAt} is null)::int`,
+            unpushedApprovedCount: sql<number>`count(*) filter(where pushable(leads))::int`,
           })
           .from(leads)
           .leftJoin(
             drafts,
             and(
               eq(drafts.leadId, leads.id),
-              eq(drafts.workspaceId, workspaceId)
-            )
+              eq(drafts.workspaceId, workspaceId),
+            ),
           )
           .where(eq(leads.workspaceId, workspaceId))
           .groupBy(leads.campaignId);
@@ -317,11 +299,14 @@ export async function getWorkspaceDashboardOverview(
 
   const reviewedCount = approvedCount + rejectedCount;
   const approvalRate =
-    reviewedCount > 0 ? Math.round((approvedCount / reviewedCount) * 100) : null;
+    reviewedCount > 0
+      ? Math.round((approvedCount / reviewedCount) * 100)
+      : null;
 
   return {
     planStatus: workspace?.planStatus ?? "trial",
-    approvalLimit: workspace?.monthlyQuota ?? 50,
+    approvalLimit: workspace.monthlyQuota,
+    usage: workspace.approvedCount,
     totalCampaigns: campaigns.length,
     researchingCampaigns,
     campaignsNeedingReview,

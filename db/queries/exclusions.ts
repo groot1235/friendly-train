@@ -14,7 +14,7 @@ export async function listExclusionsByWorkspace(workspaceId: string) {
 export async function addExclusionsBulk(
   workspaceId: string,
   items: ParsedExclusionItem[],
-  reason?: string
+  reason?: string,
 ) {
   if (items.length === 0) {
     return { insertedCount: 0 };
@@ -38,14 +38,17 @@ export async function addExclusionsBulk(
   return { insertedCount: inserted.length };
 }
 
-export async function deleteExclusion(workspaceId: string, exclusionId: string) {
+export async function deleteExclusion(
+  workspaceId: string,
+  exclusionId: string,
+) {
   const [deleted] = await db
     .delete(exclusions)
     .where(
       and(
         eq(exclusions.workspaceId, workspaceId),
-        eq(exclusions.id, exclusionId)
-      )
+        eq(exclusions.id, exclusionId),
+      ),
     )
     .returning({ id: exclusions.id });
 

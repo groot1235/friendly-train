@@ -36,6 +36,7 @@ interface ExportPanelProps {
   campaignId: string;
   smartleadConnected: boolean;
   totalRows: number;
+  uncertain: number;
   approvedCount: number;
   pushedCount: number;
   unpushedApprovedCount: number;
@@ -46,6 +47,7 @@ export function ExportPanel({
   campaignId,
   smartleadConnected,
   totalRows,
+  uncertain,
   approvedCount,
   pushedCount,
   unpushedApprovedCount,
@@ -142,7 +144,7 @@ export function ExportPanel({
     }
     if (result.failedBatches > 0) {
       parts.push(
-        `${result.failedBatches} batch${result.failedBatches === 1 ? "" : "es"} failed and can be retried.`,
+        `${result.failedBatches} batch${result.failedBatches === 1 ? "" : "es"} unconfirmed. Check Smartlead before contacting support.`,
       );
     }
 
@@ -152,12 +154,12 @@ export function ExportPanel({
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {/* Card 1: Always-Open CSV Export */}
-      <Card className="flex flex-col justify-between border border-border bg-card ring-0">
+      <Card className="flex flex-col border border-border bg-card ring-0">
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2 text-sm font-semibold">
               <Download className="size-4 text-muted-foreground" />
-              Download Full CSV
+              Download CSV
             </CardTitle>
             <Badge
               variant="outline"
@@ -172,7 +174,7 @@ export function ExportPanel({
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="space-y-2 text-sm text-muted-foreground">
+        <CardContent className="flex-1 space-y-2 text-sm text-muted-foreground">
           <p className="tabular-nums">
             Includes all{" "}
             <strong className="text-foreground">{totalRows}</strong> lead
@@ -195,7 +197,7 @@ export function ExportPanel({
         </CardFooter>
       </Card>
 
-      {/* Card 2: Push Approved to Smartlead */}
+      {/* Card 2: Push to Smartlead */}
       <Card className="flex flex-col justify-between border border-border bg-card ring-0">
         <CardHeader>
           <div className="flex items-center justify-between gap-2">
@@ -215,8 +217,8 @@ export function ExportPanel({
             </Badge>
           </div>
           <CardDescription>
-            Only approved leads are pushed. Rejected and unreviewed leads are
-            never sent.
+            Choose a paused or draft campaign. Each click uploads up to 10
+            approved leads. Rejected and unreviewed leads are never sent.
           </CardDescription>
         </CardHeader>
 
@@ -252,7 +254,7 @@ export function ExportPanel({
                 href="/settings/integrations"
                 className="font-medium text-foreground underline underline-offset-4"
               >
-                Open Integrations Settings
+                Open integrations
               </Link>
               .
             </div>
@@ -286,7 +288,7 @@ export function ExportPanel({
                   <NativeSelectOption value="">
                     {loadingCampaigns
                       ? "Loading Smartlead campaigns..."
-                      : "No Smartlead campaigns found"}
+                      : "No paused or draft campaigns found"}
                   </NativeSelectOption>
                 ) : (
                   smartleadCampaigns.map((c) => (
@@ -317,30 +319,39 @@ export function ExportPanel({
         </CardContent>
 
         <CardFooter className="flex-col items-stretch gap-2 border-t border-border bg-muted/40 py-4">
-          <Button
-            type="button"
-            disabled={
-              !smartleadConnected ||
-              !selectedCampaignId ||
-              unpushedApprovedCount === 0 ||
-              isPushing
-            }
-            onClick={() => void handlePush()}
-            className="w-full justify-center bg-emerald-700 text-white hover:bg-emerald-800"
-          >
-            {isPushing ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Pushing...
-              </>
-            ) : (
-              <>
-                <ShieldCheck className="size-4" />
-                Push {unpushedApprovedCount} Approved Lead
-                {unpushedApprovedCount === 1 ? "" : "s"}
-              </>
-            )}
-          </Button>
+          {uncertain > 0 && (
+            <p className="text-xs">
+              {uncertain} skipped or unconfirmed. Check Smartlead with support
+              before retrying.
+            </p>
+          )}
+          {unpushedApprovedCount > 0 && (
+            <Button
+              type="button"
+              disabled={
+                !smartleadConnected ||
+                !selectedCampaignId ||
+                unpushedApprovedCount === 0 ||
+                isPushing
+              }
+              onClick={() => void handlePush()}
+              className="w-full justify-center"
+            >
+              {isPushing ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  Pushing...
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="size-4" />
+                  {unpushedApprovedCount === 0
+                    ? "No approved leads to push"
+                    : `Push ${Math.min(10, unpushedApprovedCount)} approved lead${unpushedApprovedCount === 1 ? "" : "s"}`}
+                </>
+              )}
+            </Button>
+          )}
         </CardFooter>
       </Card>
     </div>

@@ -4,7 +4,7 @@ import * as React from "react";
 import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { OrganizationSwitcher, UserButton } from "@clerk/nextjs";
+import { useAuth, OrganizationSwitcher, UserButton } from "@clerk/nextjs";
 import {
   Menu,
   Sun,
@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/tooltip";
 
 export interface SidebarQuota {
+  label: string;
   planStatus: "trial" | "active" | "paused" | "canceled";
   approvedCount: number;
   approvalLimit: number;
@@ -241,7 +242,11 @@ const primaryItems: NavItem[] = [
 
 const managementItems: NavItem[] = [
   { label: "Exclusions", href: "/settings/exclusions", icon: ExclusionsIcon },
-  { label: "Integrations", href: "/settings/integrations", icon: IntegrationsIcon },
+  {
+    label: "Integrations",
+    href: "/settings/integrations",
+    icon: IntegrationsIcon,
+  },
 ];
 
 const settingsItems: NavItem[] = [
@@ -423,7 +428,9 @@ function PlanUsage({
           <p className="font-medium">{planLabel}</p>
           <p className="text-neutral-300 tabular-nums">
             {quota.approvedCount.toLocaleString()} /{" "}
-            {quota.approvalLimit.toLocaleString()} approved
+            {quota.approvalLimit.toLocaleString()} used
+            <br />
+            {quota.label}
           </p>
         </TooltipContent>
       </Tooltip>
@@ -455,6 +462,7 @@ function PlanUsage({
           style={{ width: `${pct}%` }}
         />
       </div>
+      <p className="text-[11px] text-muted-foreground">{quota.label}</p>
       <Link
         href="/settings/billing"
         onClick={onNavigate}
@@ -707,19 +715,21 @@ function MainContentFrame({
   }
 
   return (
-    <div className="w-full min-w-0 px-4 pb-8 sm:px-5 [overflow-wrap:anywhere] [&_[data-slot=card]]:shadow-none">
+    <div className="workspace-content w-full min-w-0 px-4 pb-8 sm:px-5 [overflow-wrap:anywhere]">
       {children}
     </div>
   );
 }
 
 export function AppShell({
+  expectedOrg,
   initialDark = false,
   quota,
   fullBleed,
   children,
 }: {
   quota: SidebarQuota | null;
+  expectedOrg: string;
   initialDark?: boolean;
   fullBleed?: boolean;
   children: React.ReactNode;
@@ -747,6 +757,17 @@ export function AppShell({
   }
 
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const auth = useAuth();
+  const changed = auth.isLoaded && auth.orgId !== expectedOrg;
+  React.useEffect(() => {
+    if (changed) window.location.replace("/dashboard");
+  }, [changed]);
+  if (changed)
+    return (
+      <div role="status" className="p-4 text-xs">
+        Switching workspace…
+      </div>
+    );
 
   return (
     <TooltipProvider delay={350}>

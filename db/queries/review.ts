@@ -5,7 +5,7 @@ import type { RejectionReason } from "@/lib/validators/review";
 
 export async function listReviewLeadsForCampaign(
   workspaceId: string,
-  campaignId: string
+  campaignId: string,
 ) {
   return db
     .select({
@@ -35,19 +35,19 @@ export async function listReviewLeadsForCampaign(
       editedAt: drafts.editedAt,
     })
     .from(leads)
-    .leftJoin(
+    .innerJoin(
       drafts,
-      and(eq(drafts.leadId, leads.id), eq(drafts.workspaceId, workspaceId))
+      and(eq(drafts.leadId, leads.id), eq(drafts.workspaceId, workspaceId)),
     )
     .where(
       and(
         eq(leads.workspaceId, workspaceId),
         eq(leads.campaignId, campaignId),
         eq(leads.exclusionStatus, "kept"),
-        inArray(leads.researchStatus, ["ready_for_review", "no_source"])
-      )
+        inArray(leads.researchStatus, ["ready_for_review", "no_source"]),
+      ),
     )
-    .orderBy(asc(leads.createdAt));
+    .orderBy(asc(leads.createdAt), asc(leads.id));
 }
 
 export async function updateLeadReviewStatus(
@@ -55,8 +55,12 @@ export async function updateLeadReviewStatus(
   campaignId: string,
   leadId: string,
   decision: "approved" | "rejected" | "needs_review",
-  rejectionReason?: RejectionReason | null
+  rejectionReason?: RejectionReason | null,
 ) {
+  if (decision === "approved") {
+    await bulkApproveLeads(workspaceId, campaignId, [leadId]);
+    return { reviewStatus: decision, rejectionReason: null };
+  }
   const storedReason =
     decision === "rejected" ? (rejectionReason ?? "other") : null;
 
@@ -70,8 +74,10 @@ export async function updateLeadReviewStatus(
       and(
         eq(leads.workspaceId, workspaceId),
         eq(leads.campaignId, campaignId),
-        eq(leads.id, leadId)
-      )
+        eq(leads.id, leadId),
+        eq(leads.exclusionStatus, "kept"),
+        inArray(leads.researchStatus, ["ready_for_review", "no_source"]),
+      ),
     )
     .returning();
 
@@ -88,7 +94,7 @@ export async function updateDraftTouches(
     touch2: string;
     touch3: string;
     touch4: string;
-  }
+  },
 ) {
   // Confirm lead belongs to this workspace and campaign before mutating draft.
   const [leadRow] = await db
@@ -98,8 +104,8 @@ export async function updateDraftTouches(
       and(
         eq(leads.workspaceId, workspaceId),
         eq(leads.campaignId, campaignId),
-        eq(leads.id, leadId)
-      )
+        eq(leads.id, leadId),
+      ),
     )
     .limit(1);
 
@@ -135,37 +141,28 @@ export async function updateDraftTouches(
   return updated ?? null;
 }
 
+export class ApprovalError extends Error {}
+
 export async function bulkApproveLeads(
   workspaceId: string,
   campaignId: string,
-  leadIds: string[]
+  leadIds: string[],
 ) {
   if (leadIds.length === 0) {
     return { updatedCount: 0 };
   }
 
-  const updated = await db
-    .update(leads)
-    .set({
-      reviewStatus: "approved",
-      rejectionReason: null,
-    })
-    .where(
-      and(
-        eq(leads.workspaceId, workspaceId),
-        eq(leads.campaignId, campaignId),
-        eq(leads.exclusionStatus, "kept"),
-        inArray(leads.id, leadIds)
-      )
-    )
-    .returning({ id: leads.id });
-
-  return { updatedCount: updated.length };
+  const ids = [...new Set(leadIds)];
+  const { rows } = await db.execute<{ problem: string | null }>(sql`
+    select approve_leads(${workspaceId},${campaignId},string_to_array(${ids.join(",")}, ',')::uuid[]) as problem
+  `);
+  if (rows[0].problem) throw new ApprovalError(rows[0].problem);
+  return { updatedCount: ids.length };
 }
 
 export async function getCampaignReviewCounts(
   workspaceId: string,
-  campaignId: string
+  campaignId: string,
 ) {
   const [row] = await db
     .select({
@@ -181,8 +178,8 @@ export async function getCampaignReviewCounts(
         eq(leads.workspaceId, workspaceId),
         eq(leads.campaignId, campaignId),
         eq(leads.exclusionStatus, "kept"),
-        inArray(leads.researchStatus, ["ready_for_review", "no_source"])
-      )
+        inArray(leads.researchStatus, ["ready_for_review", "no_source"]),
+      ),
     );
 
   return {

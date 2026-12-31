@@ -1,6 +1,6 @@
 const SMARTLEAD_BASE_URL = "https://server.smartlead.ai/api/v1";
 const SMARTLEAD_TIMEOUT_MS = 10_000;
-const SMARTLEAD_BATCH_SIZE = 100;
+const SMARTLEAD_BATCH_SIZE = 1;
 
 export interface SmartleadCampaign {
   id: number;
@@ -32,12 +32,13 @@ export interface PushLeadsResult {
 }
 
 export async function listSmartleadCampaigns(
-  apiKey: string
+  apiKey: string,
 ): Promise<SmartleadCampaign[]> {
   const url = `${SMARTLEAD_BASE_URL}/campaigns?api_key=${encodeURIComponent(apiKey)}`;
 
   const response = await fetch(url, {
     method: "GET",
+    redirect: "error",
     signal: AbortSignal.timeout(SMARTLEAD_TIMEOUT_MS),
   });
 
@@ -45,7 +46,7 @@ export async function listSmartleadCampaigns(
     throw new Error(
       response.status === 401 || response.status === 403
         ? "Smartlead rejected the API key. Check your key and try again."
-        : `Smartlead API returned HTTP ${response.status}.`
+        : `Smartlead API returned HTTP ${response.status}.`,
     );
   }
 
@@ -59,7 +60,7 @@ export async function listSmartleadCampaigns(
       (item): item is { id: number; name?: string; status?: string } =>
         Boolean(item) &&
         typeof item === "object" &&
-        typeof (item as { id?: unknown }).id === "number"
+        typeof (item as { id?: unknown }).id === "number",
     )
     .map((item) => ({
       id: item.id,
@@ -77,10 +78,10 @@ interface SmartleadUploadResponse {
 export async function pushLeadsToSmartleadCampaign(
   apiKey: string,
   smartleadCampaignId: string,
-  leads: SmartleadLeadPayload[]
+  leads: SmartleadLeadPayload[],
 ): Promise<PushLeadsResult> {
   const url = `${SMARTLEAD_BASE_URL}/campaigns/${encodeURIComponent(
-    smartleadCampaignId
+    smartleadCampaignId,
   )}/leads?api_key=${encodeURIComponent(apiKey)}`;
 
   let pushedCount = 0;
@@ -111,6 +112,7 @@ export async function pushLeadsToSmartleadCampaign(
     try {
       const response = await fetch(url, {
         method: "POST",
+        redirect: "error",
         headers: {
           "Content-Type": "application/json",
         },
@@ -131,7 +133,9 @@ export async function pushLeadsToSmartleadCampaign(
         continue;
       }
 
-      const payload = (await response.json().catch(() => ({}))) as SmartleadUploadResponse;
+      const payload = (await response
+        .json()
+        .catch(() => ({}))) as SmartleadUploadResponse;
       const batchDuplicates =
         typeof payload.duplicate_count === "number"
           ? payload.duplicate_count
@@ -140,16 +144,11 @@ export async function pushLeadsToSmartleadCampaign(
         ? payload.invalid_emails.length
         : 0;
       const batchSkipped = batchDuplicates + batchInvalid;
-      const batchUploaded =
-        typeof payload.upload_count === "number"
-          ? payload.upload_count
-          : Math.max(0, batch.length - batchSkipped);
-
-      pushedCount += batchUploaded;
-      skippedCount += batchSkipped;
-      for (const lead of batch) {
-        pushedLeadIds.push(lead.id);
-      }
+      if (payload.upload_count === 1 && batchSkipped === 0) {
+        pushedCount++;
+        pushedLeadIds.push(batch[0].id);
+      } else if (payload.upload_count === 0 && batchSkipped > 0) skippedCount++;
+      else failedBatches++;
     } catch {
       failedBatches += 1;
     }

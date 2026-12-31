@@ -33,7 +33,7 @@ export default function HomePage() {
             <h1>Personalized cold outreach,<br /><em>with proof you can check.</em></h1>
             <p>Turn your CSV into a cold email campaign. <strong>Unscrib</strong> puts the research beside each draft so you can check the facts, edit the copy and choose which leads go to Smartlead.</p>
             <div className="actions">
-              <Button className="primary" nativeButton={false} render={<Link href="/sign-up" />}>Try 50 leads free <ArrowRight size={16}/></Button>
+              <Button className="primary" nativeButton={false} render={<Link href="/sign-up" />}>Try 50 approvals free <ArrowRight size={16}/></Button>
               <a href="#how-it-works">Explore How It Works</a>
             </div>
           </div>
@@ -61,7 +61,7 @@ export default function HomePage() {
         <section id="pricing" className="wrap split">
           <div>
             <h2>One plan for your team.</h2>
-            <p className="summary">For $149 a month, three teammates can review campaigns together and approve up to 1,000 leads. Rejected drafts don’t count.</p>
+            <p className="summary">$149/month per workspace includes up to 3 team seats and 1,000 approved leads per billing cycle. Rejected and skipped drafts don’t count.</p>
             <Link className="inline-link" href="/pricing">View full pricing <ArrowRight size={15}/></Link>
           </div>
           <div id="faq"><FaqAccordion /></div>
@@ -81,8 +81,8 @@ export default function HomePage() {
       <footer className="closing">
         <div className="wrap">
           <h2>Review your first campaign with Unscrib.</h2>
-          <p className="summary">Start with 50 leads for free. Check the research and approve the drafts you want to use.</p>
-          <Link href="/sign-up" className="blue-button">Try 50 leads free <ArrowRight size={16}/></Link>
+          <p className="summary">Start with 50 lifetime free approvals per workspace. Check the research and approve the drafts you want to use.</p>
+          <Link href="/sign-up" className="blue-button">Try 50 approvals free <ArrowRight size={16}/></Link>
           <div className="foot-links">
             <div>
               <Link href="/" className="wordmark"><LogoMark />Unscrib</Link>

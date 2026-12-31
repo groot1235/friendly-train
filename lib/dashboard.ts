@@ -327,13 +327,13 @@ export function getDashboardAttention(
 
   if (
     overview.approvalLimit > 0 &&
-    overview.approvedCount >= overview.approvalLimit
+    overview.usage >= overview.approvalLimit
   ) {
     return {
       kind: "quota",
       tone: "warning",
       title: "You’ve reached your approval limit.",
-      description: `${overview.approvedCount.toLocaleString()} of ${overview.approvalLimit.toLocaleString()} approvals used. Existing reviews and CSV exports remain open.`,
+      description: `${overview.usage.toLocaleString()} of ${overview.approvalLimit.toLocaleString()} approvals used. Existing reviews and CSV exports remain open.`,
       primaryLabel: "Manage billing",
       primaryHref: "/settings/billing",
     };

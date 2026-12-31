@@ -8,6 +8,34 @@
       "when": 1798563461201,
       "tag": "0000_loving_luminals",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798698634424,
+      "tag": "0001_approval_periods",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798698892418,
+      "tag": "0002_delivery_and_spend",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798699054577,
+      "tag": "0003_push_lookup",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798725147542,
+      "tag": "0004_free_openrouter_drafts",
+      "breakpoints": true
     }
   ]
 }

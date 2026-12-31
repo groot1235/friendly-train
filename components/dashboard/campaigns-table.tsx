@@ -680,18 +680,18 @@ export function CampaignsTable({
         {/* View tabs row (Reference 2 aesthetic) */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
-            role="tablist"
+            role="group"
             aria-label="Campaign views"
-            className="flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto rounded-[7px] border border-border bg-neutral-50 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="flex max-w-full flex-wrap items-center gap-0.5 rounded-[7px] border border-border bg-neutral-50 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {tabs.map((item) => {
               const active = tab === item.key;
               return (
                 <button
                   key={item.key}
-                  role="tab"
+                  
                   type="button"
-                  aria-selected={active}
+                  aria-pressed={active}
                   onClick={() => {
                     onTabChange(item.key);
                     setPage(1);
@@ -719,7 +719,7 @@ export function CampaignsTable({
             })}
           </div>
 
-          <div className="flex min-w-[min(100%,310px)] flex-1 items-center justify-end gap-2">
+          <div className="flex min-w-[min(100%,350px)] flex-wrap flex-1 items-center justify-end gap-2">
             <div className="flex items-center gap-2">
               {/* Filter Popover */}
               <Popover>
@@ -743,7 +743,7 @@ export function CampaignsTable({
                 </PopoverTrigger>
                 <PopoverContent
                   align="start"
-                  className="w-60 rounded-[8px] border border-border bg-background p-3 shadow-md ring-0"
+                  className="w-60 max-h-[min(80dvh,var(--available-height))] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[8px] border border-border bg-background p-3 shadow-md ring-0"
                 >
                   <PopoverHeader className="mb-2.5 flex-row items-center justify-between">
                     <PopoverTitle className="text-[12px] font-semibold text-foreground">
@@ -839,7 +839,7 @@ export function CampaignsTable({
                 </PopoverTrigger>
                 <PopoverContent
                   align="start"
-                  className="w-52 rounded-[8px] border border-border bg-background p-3 shadow-md ring-0"
+                  className="w-52 max-h-[min(80dvh,var(--available-height))] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[8px] border border-border bg-background p-3 shadow-md ring-0"
                 >
                   <PopoverHeader className="mb-2 flex-row items-center justify-between">
                     <PopoverTitle className="text-[12px] font-semibold text-foreground">
@@ -892,7 +892,7 @@ export function CampaignsTable({
               )}
             </div>
 
-            <div className="relative min-w-0 flex-1 sm:max-w-[220px]">
+            <div className="relative min-w-[120px] flex-1 sm:max-w-[220px]">
               <Search
                 aria-hidden="true"
                 className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"

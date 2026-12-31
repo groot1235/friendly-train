@@ -4,8 +4,13 @@ export const addExclusionsSchema = z.object({
   rawInput: z
     .string()
     .trim()
-    .min(1, "Enter at least one email address or domain."),
-  reason: z.string().trim().max(200, "Reason must be 200 characters or fewer.").optional(),
+    .min(1, "Enter at least one email address or domain.")
+    .max(100000),
+  reason: z
+    .string()
+    .trim()
+    .max(200, "Reason must be 200 characters or fewer.")
+    .optional(),
 });
 
 export const deleteExclusionSchema = z.object({
@@ -18,8 +23,7 @@ export type ParsedExclusionItem = {
 };
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const DOMAIN_REGEX =
-  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+const DOMAIN_REGEX = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
 
 export function normalizeDomain(input: string): string {
   let value = input.trim().toLowerCase();
@@ -31,11 +35,22 @@ export function normalizeDomain(input: string): string {
   value = value.replace(/^www\./, "");
   value = value.replace(/\.+$/, "");
 
-  return value;
+  return DOMAIN_REGEX.test(value) ? value : "";
 }
 
 export function isValidEmail(email: string): boolean {
-  return EMAIL_REGEX.test(email.trim().toLowerCase());
+  const normalized = email.trim().toLowerCase();
+  const [local, domain] = normalized.split("@");
+  return (
+    EMAIL_REGEX.test(normalized) &&
+    normalized.length <= 254 &&
+    local.length <= 64 &&
+    !/[<>(),;:"\\]/.test(local) &&
+    !local.startsWith(".") &&
+    !local.endsWith(".") &&
+    !local.includes("..") &&
+    DOMAIN_REGEX.test(domain)
+  );
 }
 
 export function parseExclusionsInput(rawInput: string): {

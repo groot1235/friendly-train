@@ -7,7 +7,10 @@ import {
   getWorkspaceQuotaSnapshot,
 } from "@/db/queries/workspaces";
 import { getCampaignById } from "@/db/queries/campaigns";
-import { getPendingKeptLeadsForCampaign } from "@/db/queries/leads";
+import {
+  researchBudget,
+  getPendingKeptLeadsForCampaign,
+} from "@/db/queries/leads";
 import { campaignIdSchema } from "@/lib/validators/campaigns";
 import { campaignResearchStarted, inngest } from "@/inngest/client";
 
@@ -16,7 +19,7 @@ export type StartResearchResult =
   | { ok: false; error: string };
 
 export async function startResearchAction(
-  campaignId: string
+  campaignId: string,
 ): Promise<StartResearchResult> {
   try {
     const parsedId = campaignIdSchema.safeParse(campaignId);
@@ -40,7 +43,7 @@ export async function startResearchAction(
     if (quota.approvedCount >= quota.monthlyQuota) {
       return {
         ok: false,
-        error: `Monthly quota reached (${quota.approvedCount} / ${quota.monthlyQuota} approved leads). Upgrade in Settings → Billing to continue.`,
+        error: `Approval limit reached (${quota.approvedCount} / ${quota.monthlyQuota} approved leads). Check Settings → Billing for renewal or upgrade options.`,
       };
     }
 
@@ -49,9 +52,33 @@ export async function startResearchAction(
       return { ok: false, error: "Campaign not found." };
     }
 
+    if (!process.env.TAVILY_API_KEY || !process.env.OPENROUTER_API_KEY?.trim())
+      return {
+        ok: false,
+        error:
+          "Research is unavailable. Ask support to configure Tavily and OpenRouter.",
+      };
+    if (
+      workspace.spendPeriod?.getTime() === workspace.periodStart?.getTime() &&
+      workspace.researchSpend >=
+        researchBudget(workspace.planStatus === "trial")
+    )
+      return {
+        ok: false,
+        error:
+          "Workspace research spending safeguard reached. Contact support for review.",
+      };
+    if (
+      process.env.NODE_ENV === "production" &&
+      (!process.env.INNGEST_SIGNING_KEY || !process.env.INNGEST_EVENT_KEY)
+    )
+      return {
+        ok: false,
+        error: "Research queue unavailable. Ask support to check Inngest.",
+      };
     const pendingLeads = await getPendingKeptLeadsForCampaign(
       workspace.id,
-      campaign.id
+      campaign.id,
     );
     if (pendingLeads.length === 0) {
       return {
@@ -63,8 +90,9 @@ export async function startResearchAction(
     await inngest.send(
       campaignResearchStarted.create({
         workspaceId: workspace.id,
+        run: crypto.randomUUID(),
         campaignId: campaign.id,
-      })
+      }),
     );
 
     revalidatePath(`/campaigns/${campaign.id}`);

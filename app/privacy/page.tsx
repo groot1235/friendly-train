@@ -35,7 +35,7 @@ export default function PrivacyPage() {
           </li>
           <li>
             <strong>Integration credentials (if connected):</strong> your
-            Smartlead API key, encrypted at rest and used strictly to push leads
+            Smartlead API key, encrypted at rest and used to list campaigns and push leads
             you explicitly approve.
           </li>
         </ul>
@@ -76,10 +76,9 @@ export default function PrivacyPage() {
             per-lead research and draft generation.
           </li>
           <li>
-            <strong>Search &amp; LLM APIs</strong> (such as Tavily/Exa and
-            OpenAI/Anthropic) — used to find public sources and generate strict
-            JSON email drafts for leads you upload.
+            <strong>Tavily</strong> receives company names or website domains for public web searches. When a source is verified, <strong>OpenRouter</strong> routes the company name, offer, target audience, tone notes and source excerpt to a downstream model provider to draft copy. The free router can select different providers for different requests. Their data handling and retention policies can vary.
           </li>
+          <li>Vercel hosts the application. Sentry receives limited error diagnostics when enabled. Smartlead receives approved leads when you request an upload.</li>
           <li>
             <strong>Dodo Payments</strong> — subscription billing, invoicing,
             and tax handling as our merchant of record.

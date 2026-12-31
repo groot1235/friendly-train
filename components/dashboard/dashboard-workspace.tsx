@@ -1,4 +1,5 @@
 "use client";
+import { DashboardEmptyState } from "./dashboard-empty-state";
 
 import * as React from "react";
 import Link from "next/link";
@@ -36,8 +37,7 @@ export function DashboardWorkspace({
   const planBlocked =
     overview.planStatus === "paused" || overview.planStatus === "canceled";
   const quotaReached =
-    overview.approvalLimit > 0 &&
-    overview.approvedCount >= overview.approvalLimit;
+    overview.approvalLimit > 0 && overview.usage >= overview.approvalLimit;
 
   return (
     <div className="flex min-h-[calc(100dvh-100px)] flex-col gap-4">
@@ -55,9 +55,9 @@ export function DashboardWorkspace({
             <span>
               {planBlocked
                 ? overview.planStatus === "paused"
-                  ? "Subscription is paused. New research is paused; existing drafts and CSV exports stay accessible."
-                  : "Subscription is canceled. New research is paused; existing drafts and CSV exports stay accessible."
-                : `Approval limit reached (${overview.approvedCount.toLocaleString()} of ${overview.approvalLimit.toLocaleString()} used). Existing reviews and CSV exports stay open.`}
+                  ? "Billing needs attention. Check Settings → Billing to resume research and new approvals."
+                  : "Subscription ended. Existing drafts and CSV exports stay accessible."
+                : `Approval limit reached (${overview.usage.toLocaleString()} of ${overview.approvalLimit.toLocaleString()} used). Existing reviews and CSV exports stay open.`}
             </span>
           </div>
           <Link
@@ -69,23 +69,28 @@ export function DashboardWorkspace({
         </div>
       )}
 
-      {/* Centerpiece Campaigns Table (fixed-height panel) */}
-      <CampaignsTable
-        campaigns={overview.campaigns}
-        tab={tab}
-        onTabChange={setTab}
-        search={search}
-        onSearchChange={setSearch}
-        statusFilter={statusFilter}
-        onStatusFilterChange={setStatusFilter}
-        workloadFilter={workloadFilter}
-        onWorkloadFilterChange={setWorkloadFilter}
-        onResetAll={resetAll}
-      />
+      {overview.campaigns.length === 0 ? (
+        <DashboardEmptyState />
+      ) : (
+        <>
+          <CampaignsTable
+            campaigns={overview.campaigns}
+            tab={tab}
+            onTabChange={setTab}
+            search={search}
+            onSearchChange={setSearch}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            workloadFilter={workloadFilter}
+            onWorkloadFilterChange={setWorkloadFilter}
+            onResetAll={resetAll}
+          />
 
-      <div className="mt-auto pt-1">
-        <DashboardCharts overview={overview} today={today} />
-      </div>
+          <div className="mt-auto pt-1">
+            <DashboardCharts overview={overview} today={today} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

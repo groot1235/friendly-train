@@ -1,25 +1,15 @@
+import { inngest, leadResearchRequested } from "@/inngest/client";
+import { leadResearchEventDataSchema } from "@/lib/validators/research";
 import {
-  inngest,
-  leadResearchEventDataSchema,
-  leadResearchRequested,
-} from "@/inngest/client";
-import {
-  addLeadApiCost,
+  reserveResearch,
   getLeadForResearch,
-  markLeadResearchStatus,
+  failResearch,
   recomputeCampaignResearchStatus,
   saveLeadDraftAndComplete,
 } from "@/db/queries/leads";
 import { draftSequenceForLead } from "@/lib/research/draft";
-import {
-  searchLeadContext,
-  type SearchCandidate,
-} from "@/lib/research/tavily";
+import { searchLeadContext } from "@/lib/research/tavily";
 import { verifyPublicUrl } from "@/lib/research/verify-url";
-import { logEvent } from "@/lib/logger";
-
-const SOFT_COST_CAP_CENTS = 10;
-const HARD_COST_CAP_CENTS = 20;
 
 export const researchAndDraftLead = inngest.createFunction(
   {
@@ -27,168 +17,87 @@ export const researchAndDraftLead = inngest.createFunction(
     triggers: [{ event: leadResearchRequested }],
     concurrency: { limit: 5 },
     retries: 2,
+    idempotency: "event.data.run + '-' + event.data.leadId",
     onFailure: async ({ event, step }) => {
       const parsed = leadResearchEventDataSchema.safeParse(
-        event.data.event.data
+        event.data.event.data,
       );
       if (!parsed.success) return;
-
-      const { workspaceId, campaignId, leadId } = parsed.data;
-      await step.run("mark-failed-on-failure", async () => {
-        await markLeadResearchStatus(workspaceId, leadId, "failed");
+      const { workspaceId, campaignId, leadId, run } = parsed.data;
+      await step.run("mark-failed", async () => {
+        await failResearch(workspaceId, campaignId, leadId, run);
         await recomputeCampaignResearchStatus(workspaceId, campaignId);
-        logEvent("error", "lead.research.failed", {
-          workspaceId,
-          campaignId,
-          leadId,
-        });
       });
     },
   },
   async ({ event, step }) => {
-    const { workspaceId, campaignId, leadId } = event.data;
-
-    // 1. Check soft cost cap (10¢) before spending anything.
-    const leadContext = await step.run("check-cost-cap", async () => {
-      const lead = await getLeadForResearch(workspaceId, leadId);
-      if (!lead || lead.exclusionStatus !== "kept") {
-        return { proceed: false as const, reason: "not_eligible" };
-      }
-
-      if (lead.apiCostCents >= SOFT_COST_CAP_CENTS) {
-        await markLeadResearchStatus(workspaceId, leadId, "failed");
-        await recomputeCampaignResearchStatus(workspaceId, campaignId);
-        logEvent("warn", "lead.research.cost_cap_hit", {
-          workspaceId,
-          campaignId,
-          leadId,
-          capType: "soft",
-          apiCostCents: lead.apiCostCents,
-        });
-        return { proceed: false as const, reason: "soft_cost_cap" };
-      }
-
-      await markLeadResearchStatus(workspaceId, leadId, "researching");
-      return {
-        proceed: true as const,
-        lead: {
-          email: lead.email,
-          firstName: lead.firstName,
-          lastName: lead.lastName,
-          company: lead.company,
-          title: lead.title,
-          website: lead.website,
-          offer: lead.offer,
-          icp: lead.icp,
-          toneNotes: lead.toneNotes,
-        },
-      };
-    });
-
-    if (!leadContext.proceed) {
-      return { status: "skipped", reason: leadContext.reason };
-    }
-
-    // 2. Run Tavily search and immediately record API cost.
+    const { workspaceId, campaignId, leadId, run } = event.data;
     const candidates = await step.run("web-search", async () => {
-      const searchResult = await searchLeadContext({
-        company: leadContext.lead.company,
-        website: leadContext.lead.website,
-        firstName: leadContext.lead.firstName,
-        lastName: leadContext.lead.lastName,
-        title: leadContext.lead.title,
-      });
-
-      if (searchResult.estimatedCostCents > 0) {
-        await addLeadApiCost(
-          workspaceId,
-          leadId,
-          searchResult.estimatedCostCents
-        );
+      const lead = await getLeadForResearch(workspaceId, leadId);
+      if (
+        !lead ||
+        lead.campaignId !== campaignId ||
+        lead.exclusionStatus !== "kept"
+      )
+        return null;
+      if (
+        !(await reserveResearch(workspaceId, campaignId, leadId, run, "search"))
+      )
+        return null;
+      try {
+        return (await searchLeadContext(lead)).results;
+      } catch {
+        // A search reservation is single use. Continue with no evidence rather
+        // than charging for another search or leaving the lead in limbo.
+        return [];
       }
-
-      return searchResult.results;
     });
-
-    // 3. Verify up to 3 candidate URLs with SSRF protection.
-    const verifiedSource = await step.run(
-      "verify-url",
-      async (): Promise<SearchCandidate | null> => {
-        for (const candidate of candidates.slice(0, 3)) {
-          const isValid = await verifyPublicUrl(candidate.url);
-          if (isValid) {
-            return candidate;
-          }
+    if (candidates) {
+      const source = await step.run("verify-source", async () => {
+        for (const candidate of candidates) {
+          const result = await verifyPublicUrl(
+            candidate.url,
+            candidate.snippet,
+          );
+          if (result) return { ...candidate, ...result };
         }
         return null;
-      }
-    );
-
-    // 4. Check hard cost cap (20¢) before calling OpenAI.
-    const draftResult = await step.run("draft-sequence", async () => {
-      const currentLead = await getLeadForResearch(workspaceId, leadId);
-      if (!currentLead || currentLead.apiCostCents >= HARD_COST_CAP_CENTS) {
-        logEvent("warn", "lead.research.cost_cap_hit", {
-          workspaceId,
-          campaignId,
-          leadId,
-          capType: "hard",
-          apiCostCents: currentLead?.apiCostCents ?? 0,
-        });
-        return { aborted: true as const };
-      }
-
-      const draft = await draftSequenceForLead({
-        offer: leadContext.lead.offer,
-        icp: leadContext.lead.icp,
-        toneNotes: leadContext.lead.toneNotes,
-        lead: {
-          email: leadContext.lead.email,
-          firstName: leadContext.lead.firstName,
-          lastName: leadContext.lead.lastName,
-          company: leadContext.lead.company,
-          title: leadContext.lead.title,
-          website: leadContext.lead.website,
-        },
-        verifiedSource,
       });
-
-      return { aborted: false as const, draft };
-    });
-
-    if (draftResult.aborted) {
-      await step.run("abort-hard-cost-cap", async () => {
-        await markLeadResearchStatus(workspaceId, leadId, "failed");
-        await recomputeCampaignResearchStatus(workspaceId, campaignId);
+      const draft = await step.run("draft", async () => {
+        const lead = await getLeadForResearch(workspaceId, leadId);
+        if (!lead || lead.campaignId !== campaignId) return null;
+        if (
+          source &&
+          !(await reserveResearch(
+            workspaceId,
+            campaignId,
+            leadId,
+            run,
+            "draft",
+          ))
+        )
+          return null;
+        try {
+          return await draftSequenceForLead({
+            ...lead,
+            lead,
+            verifiedSource: source,
+          });
+        } catch {
+          throw new Error(
+            "Draft unavailable. Check OpenRouter quota and configuration.",
+          );
+        }
       });
-      return { status: "aborted", reason: "hard_cost_cap" };
+      if (draft)
+        await step.run("save", () =>
+          saveLeadDraftAndComplete(workspaceId, campaignId, leadId, run, draft),
+        );
     }
-
-    // 5. Persist draft, enforce no-source-no-claim invariant, advance campaign.
-    await step.run("save-draft", async () => {
-      const saved = await saveLeadDraftAndComplete(workspaceId, leadId, {
-        claim: draftResult.draft.claim,
-        sourceUrl: draftResult.draft.sourceUrl,
-        sourceSnippet: draftResult.draft.sourceSnippet,
-        touch1: draftResult.draft.touch1,
-        touch2: draftResult.draft.touch2,
-        touch3: draftResult.draft.touch3,
-        touch4: draftResult.draft.touch4,
-        extraApiCostCents: draftResult.draft.estimatedCostCents,
-      });
+    await step.run("finish", async () => {
+      await failResearch(workspaceId, campaignId, leadId, run);
       await recomputeCampaignResearchStatus(workspaceId, campaignId);
-      logEvent("info", "lead.research.completed", {
-        workspaceId,
-        campaignId,
-        leadId,
-        hasSource: Boolean(verifiedSource),
-        apiCostCents: saved?.apiCostCents ?? draftResult.draft.estimatedCostCents,
-      });
     });
-
-    return {
-      status: verifiedSource ? "ready_for_review" : "no_source",
-      sourceUrl: verifiedSource?.url ?? null,
-    };
-  }
+    return { complete: true };
+  },
 );

@@ -1,19 +1,12 @@
 import { NextResponse } from "next/server";
 import DodoPayments from "dodopayments";
-import { z } from "zod";
 import {
-  PLAN_MONTHLY_QUOTA,
+  getDodoClient,
   getDodoEnvironment,
   getDodoWebhookKey,
-  retrieveDodoSubscription,
 } from "@/lib/dodo";
-import {
-  getWorkspaceByDodoSubscriptionId,
-  updateWorkspaceBilling,
-} from "@/db/queries/workspaces";
+import { synchronizeBilling } from "@/lib/billing-sync";
 import { logEvent } from "@/lib/logger";
-
-const workspaceIdSchema = z.string().uuid();
 
 function getWebhookVerifierClient(webhookKey: string): DodoPayments {
   return new DodoPayments({
@@ -23,36 +16,12 @@ function getWebhookVerifierClient(webhookKey: string): DodoPayments {
   });
 }
 
-async function resolveWorkspaceId(data: {
-  subscription_id?: string | null;
-  metadata?: Record<string, string | number | boolean> | null;
-}): Promise<string | null> {
-  const metadataWorkspaceId = data.metadata?.workspaceId;
-  if (typeof metadataWorkspaceId === "string") {
-    const parsed = workspaceIdSchema.safeParse(metadataWorkspaceId);
-    if (parsed.success) {
-      return parsed.data;
-    }
-  }
-
-  if (data.subscription_id) {
-    const existing = await getWorkspaceByDodoSubscriptionId(
-      data.subscription_id
-    );
-    if (existing) {
-      return existing.id;
-    }
-  }
-
-  return null;
-}
-
 export async function POST(req: Request) {
   const webhookSecret = getDodoWebhookKey();
   if (!webhookSecret) {
     return NextResponse.json(
       { error: "Webhook secret is not configured." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 
@@ -66,15 +35,15 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(
       { error: "Missing webhook signature headers." },
-      { status: 401 }
+      { status: 401 },
     );
   }
 
   const rawBody = await req.text();
-  const client = getWebhookVerifierClient(webhookSecret);
 
   let event: DodoPayments.UnwrapWebhookEvent;
   try {
+    const client = getWebhookVerifierClient(webhookSecret);
     event = client.webhooks.unwrap(rawBody, {
       headers: {
         "webhook-id": webhookId,
@@ -89,142 +58,37 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(
       { error: "Invalid webhook signature." },
-      { status: 401 }
+      { status: 401 },
     );
   }
 
-  // Handle subscription lifecycle events idempotently.
-  // Data ownership invariant: never delete workspace, campaigns, leads, drafts, or source URLs.
-  let matchedWorkspaceId: string | null = null;
-
-  switch (event.type) {
-    case "subscription.active":
-    case "subscription.renewed": {
-      const workspaceId = await resolveWorkspaceId(event.data);
-      matchedWorkspaceId = workspaceId;
-      if (workspaceId) {
-        await updateWorkspaceBilling(workspaceId, {
-          planStatus: "active",
-          monthlyQuota: PLAN_MONTHLY_QUOTA,
-          dodoCustomerId: event.data.customer?.customer_id ?? null,
-          dodoSubscriptionId: event.data.subscription_id ?? null,
-        });
+  try {
+    const data = event.data;
+    if (
+      event.type.startsWith("subscription.") &&
+      "subscription_id" in data &&
+      typeof data.subscription_id === "string"
+    ) {
+      await synchronizeBilling(data.subscription_id, webhookId);
+    } else if (
+      /^(payment|refund|dispute)\./.test(event.type) &&
+      "payment_id" in data &&
+      typeof data.payment_id === "string"
+    ) {
+      const payment = await getDodoClient().payments.retrieve(data.payment_id);
+      for (const id of new Set(
+        payment.subscription_ids ??
+          (payment.subscription_id ? [payment.subscription_id] : []),
+      )) {
+        await synchronizeBilling(id, webhookId + "-" + id);
       }
-      break;
     }
-
-    case "subscription.past_due": {
-      // Grace period remains open; keep access active while syncing IDs.
-      const workspaceId = await resolveWorkspaceId(event.data);
-      matchedWorkspaceId = workspaceId;
-      if (workspaceId) {
-        await updateWorkspaceBilling(workspaceId, {
-          planStatus: "active",
-          dodoCustomerId: event.data.customer?.customer_id ?? undefined,
-          dodoSubscriptionId: event.data.subscription_id ?? undefined,
-        });
-      }
-      break;
-    }
-
-    case "subscription.on_hold": {
-      const workspaceId = await resolveWorkspaceId(event.data);
-      matchedWorkspaceId = workspaceId;
-      if (workspaceId) {
-        await updateWorkspaceBilling(workspaceId, {
-          planStatus: "paused",
-          dodoCustomerId: event.data.customer?.customer_id ?? undefined,
-          dodoSubscriptionId: event.data.subscription_id ?? undefined,
-        });
-      }
-      break;
-    }
-
-    case "subscription.paused":
-    case "subscription.unpaused": {
-      const workspaceId = await resolveWorkspaceId(event.data);
-      matchedWorkspaceId = workspaceId;
-      if (workspaceId) {
-        // Re-read current subscription state when API key is configured so out-of-order
-        // pause/unpause deliveries always apply the true status.
-        let nextStatus: "active" | "paused" | "canceled" =
-          event.type === "subscription.paused" ? "paused" : "active";
-
-        if (
-          event.data.subscription_id &&
-          process.env.DODO_PAYMENTS_API_KEY?.trim()
-        ) {
-          const current = await retrieveDodoSubscription(
-            event.data.subscription_id
-          );
-          if (current.status === "paused" || current.status === "on_hold") {
-            nextStatus = "paused";
-          } else if (
-            current.status === "active" ||
-            current.status === "past_due"
-          ) {
-            nextStatus = "active";
-          } else if (
-            current.status === "cancelled" ||
-            current.status === "expired"
-          ) {
-            nextStatus = "canceled";
-          }
-        }
-
-        await updateWorkspaceBilling(workspaceId, {
-          planStatus: nextStatus,
-          ...(nextStatus === "active"
-            ? { monthlyQuota: PLAN_MONTHLY_QUOTA }
-            : {}),
-          dodoCustomerId: event.data.customer?.customer_id ?? undefined,
-          dodoSubscriptionId: event.data.subscription_id ?? undefined,
-        });
-      }
-      break;
-    }
-
-    case "subscription.cancelled": {
-      const workspaceId = await resolveWorkspaceId(event.data);
-      matchedWorkspaceId = workspaceId;
-      if (workspaceId) {
-        // If cancellation is scheduled for period end, keep paid access until `subscription.expired`.
-        const isScheduledPeriodEnd =
-          Boolean(event.data.cancel_at_next_billing_date) &&
-          Boolean(event.data.next_billing_date) &&
-          new Date(event.data.next_billing_date).getTime() > Date.now();
-
-        await updateWorkspaceBilling(workspaceId, {
-          planStatus: isScheduledPeriodEnd ? "active" : "canceled",
-          dodoCustomerId: event.data.customer?.customer_id ?? undefined,
-          dodoSubscriptionId: event.data.subscription_id ?? undefined,
-        });
-      }
-      break;
-    }
-
-    case "subscription.expired": {
-      const workspaceId = await resolveWorkspaceId(event.data);
-      matchedWorkspaceId = workspaceId;
-      if (workspaceId) {
-        await updateWorkspaceBilling(workspaceId, {
-          planStatus: "canceled",
-          dodoCustomerId: event.data.customer?.customer_id ?? undefined,
-          dodoSubscriptionId: event.data.subscription_id ?? undefined,
-        });
-      }
-      break;
-    }
-
-    default:
-      break;
+    return NextResponse.json({ received: true });
+  } catch {
+    logEvent("error", "billing.sync_failed", { eventType: event.type });
+    return NextResponse.json(
+      { error: "Billing sync unavailable" },
+      { status: 503 },
+    );
   }
-
-  logEvent("info", "dodo.webhook.processed", {
-    webhookId,
-    eventType: event.type,
-    workspaceId: matchedWorkspaceId,
-  });
-
-  return NextResponse.json({ received: true }, { status: 200 });
 }

@@ -13,7 +13,7 @@ We are building a human-in-the-loop cold-email review queue that sits between a 
 - **Database:** Neon Postgres + Drizzle ORM
 - **Background Jobs:** Inngest (lives in `/api/inngest`, durable `step.run()` per lead)
 - **CSV:** `papaparse` (parse & export directly from Postgres; no S3/file storage in v1)
-- **Research & LLM:** Tavily or Exa for search + GPT-4o-mini or Claude Haiku for strict JSON drafts
+- **Research & LLM:** Tavily or Exa for search + OpenRouter free routing (openrouter/free) for strict JSON drafts
 - **Sender Push:** Smartlead API (push only `approved` leads)
 - **Billing:** Dodo Payments ($149/mo flat, pause anytime, 1-click cancel)
 - **Monitoring:** Sentry (added in final step)
@@ -50,6 +50,12 @@ We are building a human-in-the-loop cold-email review queue that sits between a 
 - Durable research runs through two events: `campaign/research.started` (`start-campaign-research`, fan-out) and `lead/research.requested` (`research-lead`, concurrency 5, retries 2, soft cap 10¢ / hard cap 20¢).
 - All candidate URLs from search must pass `verifyPublicUrl()` in `lib/research/verify-url.ts` (HTTP/HTTPS only, private/localhost/metadata IPs blocked, final redirect URL re-checked for SSRF).
 - Never trust the LLM with `sourceUrl` or `sourceSnippet`; overwrite them in code from the verified search candidate or force `claim = sourceUrl = sourceSnippet = null` when no verified source exists.
+
+## Production integrity
+- Use approve_leads for every approval. Keep status analytics separate from workspace_allowance and reserve provider work before making requests.
+- Deploy versioned migrations with drizzle-kit migrate. Schema push omits required PostgreSQL functions.
+- Use adminOnly for billing and integration mutations. Return safe errors and log only allowlisted diagnostics.
+- Run npm test with a disposable local PostgreSQL cluster. Never use an application database for fixtures.
 
 ## Git Rules
 - NEVER create branches, worktrees, or commits automatically.

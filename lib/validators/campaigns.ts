@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+export const MAX_CSV_BYTES = 1024 * 1024;
 export const MAX_CSV_UPLOAD_ROWS = 2000;
 
 export const campaignContextSchema = z.object({
@@ -36,20 +37,32 @@ export const columnMappingSchema = z.object({
 
 export const csvRowSchema = z.record(
   z.string(),
-  z.string().nullable().optional()
+  z.string().nullable().optional(),
 );
 
-export const createCampaignWithLeadsSchema = z.object({
-  context: campaignContextSchema,
-  mapping: columnMappingSchema,
-  rows: z
-    .array(csvRowSchema)
-    .min(1, "Upload a CSV with at least 1 lead row.")
-    .max(
-      MAX_CSV_UPLOAD_ROWS,
-      `Maximum ${MAX_CSV_UPLOAD_ROWS} rows per CSV upload in v1.`
-    ),
-});
+export const createCampaignWithLeadsSchema = z
+  .object({
+    context: campaignContextSchema,
+    mapping: columnMappingSchema,
+    rows: z
+      .array(csvRowSchema)
+      .min(1, "Upload a CSV with at least 1 lead row.")
+      .max(
+        MAX_CSV_UPLOAD_ROWS,
+        `Maximum ${MAX_CSV_UPLOAD_ROWS} rows per CSV upload.`,
+      ),
+  })
+  .refine(
+    ({ mapping, rows }) =>
+      rows.every((row) => Object.hasOwn(row, mapping.email)),
+    "Choose an existing email column.",
+  )
+  .refine(
+    ({ rows }) =>
+      new TextEncoder().encode(JSON.stringify(rows)).length <=
+      3 * MAX_CSV_BYTES,
+    "CSV data exceeds 3 MB after parsing. Split the file.",
+  );
 
 export const campaignIdSchema = z.string().uuid("Invalid campaign ID.");
 

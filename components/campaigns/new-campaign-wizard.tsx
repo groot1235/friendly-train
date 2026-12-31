@@ -13,6 +13,7 @@ import {
 } from "@/lib/csv-cleanup";
 import {
   campaignContextSchema,
+  MAX_CSV_BYTES,
   MAX_CSV_UPLOAD_ROWS,
   type CampaignContextInput,
   type ColumnMapping,
@@ -171,6 +172,13 @@ export function NewCampaignWizard({
   const parseFile = (file: File) => {
     setError(null);
 
+    setHeaders([]);
+    setRows([]);
+    setFileName("");
+    if (file.size > MAX_CSV_BYTES) {
+      setError("CSV must be 1 MB or smaller.");
+      return;
+    }
     if (!file.name.toLowerCase().endsWith(".csv")) {
       setError("Please upload a .csv file.");
       return;
@@ -178,13 +186,22 @@ export function NewCampaignWizard({
 
     Papa.parse<Record<string, string>>(file, {
       header: true,
+      delimiter: ",",
+      transformHeader: (h) => h.trim(),
       skipEmptyLines: true,
       complete: (results) => {
-        if (results.errors.length > 0 && results.data.length === 0) {
+        if (results.errors.length > 0) {
           setError(`Could not parse CSV: ${results.errors[0].message}`);
           return;
         }
 
+        if (
+          results.meta.renamedHeaders ||
+          results.meta.fields?.some((h) => !h)
+        ) {
+          setError("Use unique, nonempty CSV headers.");
+          return;
+        }
         const parsedHeaders = results.meta.fields?.filter(Boolean) ?? [];
         if (parsedHeaders.length === 0 || results.data.length === 0) {
           setError("The CSV file appears empty or missing column headers.");
@@ -193,7 +210,7 @@ export function NewCampaignWizard({
 
         if (results.data.length > MAX_CSV_UPLOAD_ROWS) {
           setError(
-            `This file has ${results.data.length} rows. Maximum is ${MAX_CSV_UPLOAD_ROWS} rows per upload in v1.`,
+            `This file has ${results.data.length} rows. Maximum is ${MAX_CSV_UPLOAD_ROWS} rows per upload.`,
           );
           return;
         }
@@ -209,13 +226,21 @@ export function NewCampaignWizard({
     });
   };
 
+  const [attempted, setAttempted] = React.useState(false);
+  const validation = campaignContextSchema.safeParse(context);
+  const errors = attempted
+    ? validation.error?.flatten().fieldErrors
+    : undefined;
   const handleStep1Next = () => {
     setError(null);
-    const parsed = campaignContextSchema.safeParse(context);
-    if (!parsed.success) {
-      setError(
-        parsed.error.issues[0]?.message ?? "Check your campaign details.",
-      );
+    setAttempted(true);
+    if (!validation.success) {
+      const field = validation.error.issues[0].path[0];
+      document
+        .getElementById(
+          "campaign-" + (field === "toneNotes" ? "tone" : String(field)),
+        )
+        ?.focus();
       return;
     }
     setStep(2);
@@ -273,7 +298,7 @@ export function NewCampaignWizard({
   return (
     <div className="space-y-4">
       {/* Stepper */}
-      <div className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
+      <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 p-0.5">
         {STEP_LABELS.map((label, idx) => {
           const stepNumber = (idx + 1) as 1 | 2 | 3;
           const active = step === stepNumber;
@@ -296,8 +321,11 @@ export function NewCampaignWizard({
         })}
       </div>
 
-      {error && (
-        <div className="rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 px-4 py-3 text-sm font-medium text-rose-800 dark:text-rose-300">
+      {step === 3 && error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 px-4 py-3 text-sm font-medium text-rose-800 dark:text-rose-300"
+        >
           {error}
         </div>
       )}
@@ -324,7 +352,20 @@ export function NewCampaignWizard({
                   setContext((prev) => ({ ...prev, name: e.target.value }))
                 }
                 placeholder="e.g. Q1 SaaS VPs Hiring AEs"
+                aria-invalid={!!errors?.name}
+                aria-describedby={
+                  errors?.name ? "campaign-name-error" : undefined
+                }
               />
+              {errors?.name && (
+                <p
+                  id="campaign-name-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {errors.name[0]}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -337,7 +378,20 @@ export function NewCampaignWizard({
                 }
                 placeholder="We help B2B sales teams verify every AI-drafted cold email against a live public source URL before sending."
                 className="min-h-20"
+                aria-invalid={!!errors?.offer}
+                aria-describedby={
+                  errors?.offer ? "campaign-offer-error" : undefined
+                }
               />
+              {errors?.offer && (
+                <p
+                  id="campaign-offer-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {errors.offer[0]}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -349,7 +403,20 @@ export function NewCampaignWizard({
                   setContext((prev) => ({ ...prev, icp: e.target.value }))
                 }
                 placeholder="e.g. VP Sales or Head of Growth at 15–150 person B2B SaaS"
+                aria-invalid={!!errors?.icp}
+                aria-describedby={
+                  errors?.icp ? "campaign-icp-error" : undefined
+                }
               />
+              {errors?.icp && (
+                <p
+                  id="campaign-icp-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {errors.icp[0]}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -362,12 +429,25 @@ export function NewCampaignWizard({
                 }
                 placeholder="e.g. Concise, plain-spoken, no hype words or fake flattery."
                 className="min-h-20"
+                aria-invalid={!!errors?.toneNotes}
+                aria-describedby={
+                  errors?.toneNotes ? "campaign-tone-error" : undefined
+                }
               />
+              {errors?.toneNotes && (
+                <p
+                  id="campaign-tone-error"
+                  role="alert"
+                  className="text-xs text-destructive"
+                >
+                  {errors.toneNotes[0]}
+                </p>
+              )}
             </div>
           </CardContent>
           <CardFooter className="justify-end border-t border-border bg-muted/40 py-4">
             <Button type="button" onClick={handleStep1Next}>
-              Continue to CSV Upload
+              Continue to upload
               <ArrowRight className="ml-1 size-4" />
             </Button>
           </CardFooter>
@@ -382,8 +462,11 @@ export function NewCampaignWizard({
               Upload CSV &amp; map columns
             </CardTitle>
             <CardDescription>
-              Parsed locally in your browser (max {MAX_CSV_UPLOAD_ROWS} rows per
-              upload in v1). No file storage needed.
+              Email is required. First name, last name, company, job title and
+              website are optional. Up to {MAX_CSV_UPLOAD_ROWS} rows and 1 MB.{" "}
+              <a className="underline" download href="/unscrib-sample.csv">
+                Download CSV template
+              </a>
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
@@ -400,7 +483,7 @@ export function NewCampaignWizard({
                 if (dropped) parseFile(dropped);
               }}
               className={cn(
-                "flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors",
+                "flex focus-within:ring-2 focus-within:ring-ring [overflow-wrap:anywhere] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors",
                 isDragging
                   ? "border-foreground bg-muted/60"
                   : "border-border bg-neutral-50/70 hover:bg-muted/40",
@@ -413,7 +496,7 @@ export function NewCampaignWizard({
                   : "Drop your CSV here or click to browse"}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Headers required (email, first_name, company, website, etc.)
+                Include a header row with unique column names.
               </p>
               <input
                 type="file"
@@ -422,9 +505,20 @@ export function NewCampaignWizard({
                 onChange={(e) => {
                   const selected = e.target.files?.[0];
                   if (selected) parseFile(selected);
+                  e.target.value = "";
                 }}
               />
             </label>
+            {error && !rows.length && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              We skip repeated email addresses, excluded emails and domains, and
+              previously contacted leads during research. You can check the
+              reasons before saving. All rows remain in your export.
+            </p>
 
             {headers.length > 0 && (
               <div className="space-y-6">
@@ -448,12 +542,14 @@ export function NewCampaignWizard({
                           id={`map-${field.key}`}
                           className="w-full"
                           value={mapping[field.key] ?? ""}
-                          onChange={(e) =>
+                          aria-invalid={!!(field.required && error)}
+                          onChange={(e) => {
+                            if (field.required) setError(null);
                             setMapping((prev) => ({
                               ...prev,
                               [field.key]: e.target.value,
-                            }))
-                          }
+                            }));
+                          }}
                         >
                           <NativeSelectOption value="">
                             {field.required ? "Select column..." : "— Ignore —"}
@@ -464,6 +560,11 @@ export function NewCampaignWizard({
                             </NativeSelectOption>
                           ))}
                         </NativeSelect>
+                        {field.required && error && (
+                          <p role="alert" className="text-xs text-destructive">
+                            {error}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -504,13 +605,20 @@ export function NewCampaignWizard({
               </div>
             )}
           </CardContent>
-          <CardFooter className="justify-between border-t border-border bg-muted/40 py-4">
-            <Button type="button" variant="outline" onClick={() => setStep(1)}>
+          <CardFooter className="flex-wrap gap-2 justify-between border-t border-border bg-muted/40 py-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setError(null);
+                setStep(1);
+              }}
+            >
               <ArrowLeft className="mr-1 size-4" />
               Back
             </Button>
             <Button type="button" onClick={handleStep2Next}>
-              Preview Cleanup
+              Preview cleanup
               <ArrowRight className="ml-1 size-4" />
             </Button>
           </CardFooter>
@@ -573,10 +681,11 @@ export function NewCampaignWizard({
           <Card className="border border-border bg-card ring-0">
             <CardHeader className="border-b border-border pb-4">
               <CardTitle className="text-sm font-semibold">
-                Cleanup preview (first 25 rows)
+                Cleanup preview
               </CardTitle>
               <CardDescription>
-                Server will re-run exclusion and duplicate checks when saving.
+                Showing up to 25 rows. We check exclusions and duplicates again
+                when you save.
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0">
@@ -630,11 +739,14 @@ export function NewCampaignWizard({
                 </TableBody>
               </Table>
             </CardContent>
-            <CardFooter className="justify-between border-t border-border bg-muted/40 py-4">
+            <CardFooter className="flex-wrap gap-2 justify-between border-t border-border bg-muted/40 py-4">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setStep(2)}
+                onClick={() => {
+                  setError(null);
+                  setStep(2);
+                }}
                 disabled={isPending}
               >
                 <ArrowLeft className="mr-1 size-4" />
@@ -647,7 +759,7 @@ export function NewCampaignWizard({
               >
                 {isPending
                   ? "Creating Campaign..."
-                  : `Create Campaign (${previewResult.summary.keptRows} Leads)`}
+                  : `Create campaign (${previewResult.summary.keptRows} Leads)`}
               </Button>
             </CardFooter>
           </Card>

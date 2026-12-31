@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -52,7 +54,17 @@ export const workspaces = pgTable("workspaces", {
   planStatus: planStatusEnum("plan_status").notNull().default("trial"),
   monthlyQuota: integer("monthly_quota").notNull().default(50),
   dodoCustomerId: text("dodo_customer_id"),
-  dodoSubscriptionId: text("dodo_subscription_id"),
+  dodoSubscriptionId: text("dodo_subscription_id").unique(),
+  periodStart: timestamp("period_start", { withTimezone: true }),
+  periodEnd: timestamp("period_end", { withTimezone: true }),
+  billingState: text("billing_state"),
+  cancelScheduled: boolean("cancel_scheduled").notNull().default(false),
+  billingRevision: integer("billing_revision").notNull().default(0),
+  checkoutToken: uuid("checkout_token"),
+  researchSpend: integer("research_spend").notNull().default(0),
+  spendPeriod: timestamp("spend_period", { withTimezone: true }),
+  checkoutUrl: text("checkout_url"),
+  reconcileUsage: boolean("reconcile_usage").notNull().default(false),
   smartleadApiKeyEncrypted: text("smartlead_api_key_encrypted"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at")
@@ -83,7 +95,7 @@ export const campaigns = pgTable(
       .notNull()
       .$onUpdate(() => new Date()),
   },
-  (table) => [index("campaigns_workspace_id_idx").on(table.workspaceId)]
+  (table) => [index("campaigns_workspace_id_idx").on(table.workspaceId)],
 );
 
 export const leads = pgTable(
@@ -115,6 +127,10 @@ export const leads = pgTable(
       .default("needs_review"),
     rejectionReason: text("rejection_reason"),
     apiCostCents: integer("api_cost_cents").notNull().default(0),
+    researchRun: text("research_run"),
+    researchStage: text("research_stage"),
+    pushToken: uuid("push_token"),
+    pushDestination: text("push_destination"),
     pushedToSmartleadAt: timestamp("pushed_to_smartlead_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
@@ -125,11 +141,16 @@ export const leads = pgTable(
   (table) => [
     index("leads_workspace_id_idx").on(table.workspaceId),
     index("leads_campaign_id_idx").on(table.campaignId),
-    uniqueIndex("leads_campaign_email_unique_idx").on(
-      table.campaignId,
-      table.email
-    ),
-  ]
+    uniqueIndex("kept_campaign_email_idx")
+      .on(table.campaignId, table.email)
+      .where(sql`exclusion_status = 'kept'`),
+    index("push_lookup_idx")
+      .on(table.workspaceId, table.email)
+      .where(sql`push_token is not null`),
+    index("contacted_idx")
+      .on(table.workspaceId, table.email)
+      .where(sql`pushed_to_smartlead_at is not null`),
+  ],
 );
 
 export const drafts = pgTable(
@@ -159,7 +180,7 @@ export const drafts = pgTable(
       .notNull()
       .$onUpdate(() => new Date()),
   },
-  (table) => [index("drafts_workspace_id_idx").on(table.workspaceId)]
+  (table) => [index("drafts_workspace_id_idx").on(table.workspaceId)],
 );
 
 export const exclusions = pgTable(
@@ -179,9 +200,9 @@ export const exclusions = pgTable(
     uniqueIndex("exclusions_workspace_type_value_unique_idx").on(
       table.workspaceId,
       table.type,
-      table.value
+      table.value,
     ),
-  ]
+  ],
 );
 
 export type Workspace = typeof workspaces.$inferSelect;
@@ -189,3 +210,29 @@ export type Campaign = typeof campaigns.$inferSelect;
 export type Lead = typeof leads.$inferSelect;
 export type Draft = typeof drafts.$inferSelect;
 export type Exclusion = typeof exclusions.$inferSelect;
+
+export const approvalUsage = pgTable(
+  "approval_usage",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "restrict" }),
+    leadId: uuid("lead_id")
+      .primaryKey()
+      .references(() => leads.id, { onDelete: "restrict" }),
+    kind: text("kind").notNull(),
+    periodStart: timestamp("period_start", { withTimezone: true }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }).defaultNow(),
+  },
+  (t) => [index("usage_period_idx").on(t.workspaceId, t.kind, t.periodStart)],
+);
+
+export const billingEvents = pgTable("billing_events", {
+  id: text("id").primaryKey(),
+  workspaceId: uuid("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "restrict" }),
+  processedAt: timestamp("processed_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});

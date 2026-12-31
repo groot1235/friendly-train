@@ -19,7 +19,7 @@ export default function SignInPage() {
           <div className="h-[420px] w-full max-w-sm animate-pulse rounded-xl border border-border bg-card" />
         }
       >
-        <SignIn forceRedirectUrl="/dashboard" />
+        <SignIn fallbackRedirectUrl="/dashboard" />
       </Suspense>
     </div>
   );

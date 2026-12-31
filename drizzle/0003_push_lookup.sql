@@ -1,0 +1,1 @@
+CREATE INDEX "push_lookup_idx" ON "leads" USING btree ("workspace_id","email") WHERE push_token is not null;
