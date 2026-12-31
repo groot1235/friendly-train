@@ -1,0 +1,191 @@
+import {
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+export const planStatusEnum = pgEnum("plan_status", [
+  "trial",
+  "active",
+  "paused",
+  "canceled",
+]);
+
+export const campaignStatusEnum = pgEnum("campaign_status", [
+  "draft",
+  "cleaning",
+  "researching",
+  "ready",
+  "pushed",
+]);
+
+export const exclusionStatusEnum = pgEnum("exclusion_status", [
+  "kept",
+  "dropped",
+]);
+
+export const researchStatusEnum = pgEnum("research_status", [
+  "pending",
+  "researching",
+  "ready_for_review",
+  "no_source",
+  "failed",
+]);
+
+export const reviewStatusEnum = pgEnum("review_status", [
+  "needs_review",
+  "approved",
+  "rejected",
+]);
+
+export const exclusionTypeEnum = pgEnum("exclusion_type", ["email", "domain"]);
+
+export const workspaces = pgTable("workspaces", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  clerkOrgId: text("clerk_org_id").notNull().unique(),
+  planStatus: planStatusEnum("plan_status").notNull().default("trial"),
+  monthlyQuota: integer("monthly_quota").notNull().default(50),
+  dodoCustomerId: text("dodo_customer_id"),
+  dodoSubscriptionId: text("dodo_subscription_id"),
+  smartleadApiKeyEncrypted: text("smartlead_api_key_encrypted"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at")
+    .defaultNow()
+    .notNull()
+    .$onUpdate(() => new Date()),
+});
+
+export const campaigns = pgTable(
+  "campaigns",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    offer: text("offer").notNull(),
+    icp: text("icp").notNull(),
+    toneNotes: text("tone_notes"),
+    status: campaignStatusEnum("status").notNull().default("draft"),
+    smartleadCampaignId: text("smartlead_campaign_id"),
+    totalRows: integer("total_rows").notNull().default(0),
+    keptRows: integer("kept_rows").notNull().default(0),
+    droppedRows: integer("dropped_rows").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [index("campaigns_workspace_id_idx").on(table.workspaceId)]
+);
+
+export const leads = pgTable(
+  "leads",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "restrict" }),
+    campaignId: uuid("campaign_id")
+      .notNull()
+      .references(() => campaigns.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    firstName: text("first_name"),
+    lastName: text("last_name"),
+    company: text("company"),
+    title: text("title"),
+    website: text("website"),
+    rawRowJson: jsonb("raw_row_json").$type<Record<string, unknown>>(),
+    exclusionStatus: exclusionStatusEnum("exclusion_status")
+      .notNull()
+      .default("kept"),
+    exclusionReason: text("exclusion_reason"),
+    researchStatus: researchStatusEnum("research_status")
+      .notNull()
+      .default("pending"),
+    reviewStatus: reviewStatusEnum("review_status")
+      .notNull()
+      .default("needs_review"),
+    rejectionReason: text("rejection_reason"),
+    apiCostCents: integer("api_cost_cents").notNull().default(0),
+    pushedToSmartleadAt: timestamp("pushed_to_smartlead_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("leads_workspace_id_idx").on(table.workspaceId),
+    index("leads_campaign_id_idx").on(table.campaignId),
+    uniqueIndex("leads_campaign_email_unique_idx").on(
+      table.campaignId,
+      table.email
+    ),
+  ]
+);
+
+export const drafts = pgTable(
+  "drafts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "restrict" }),
+    leadId: uuid("lead_id")
+      .notNull()
+      .unique()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    claim: text("claim"),
+    sourceUrl: text("source_url"),
+    sourceSnippet: text("source_snippet"),
+    sourceVerifiedAt: timestamp("source_verified_at"),
+    touch1: text("touch1").notNull().default(""),
+    touch2: text("touch2").notNull().default(""),
+    touch3: text("touch3").notNull().default(""),
+    touch4: text("touch4").notNull().default(""),
+    editedByUserId: text("edited_by_user_id"),
+    editedAt: timestamp("edited_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .notNull()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [index("drafts_workspace_id_idx").on(table.workspaceId)]
+);
+
+export const exclusions = pgTable(
+  "exclusions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "restrict" }),
+    type: exclusionTypeEnum("type").notNull(),
+    value: text("value").notNull(),
+    reason: text("reason"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("exclusions_workspace_id_idx").on(table.workspaceId),
+    uniqueIndex("exclusions_workspace_type_value_unique_idx").on(
+      table.workspaceId,
+      table.type,
+      table.value
+    ),
+  ]
+);
+
+export type Workspace = typeof workspaces.$inferSelect;
+export type Campaign = typeof campaigns.$inferSelect;
+export type Lead = typeof leads.$inferSelect;
+export type Draft = typeof drafts.$inferSelect;
+export type Exclusion = typeof exclusions.$inferSelect;
