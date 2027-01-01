@@ -18,6 +18,29 @@ import {
 } from "@/lib/smartlead";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
 import { sanitizeEvent } from "@/lib/monitoring";
+import { dispatchFailure } from "@/lib/research/dispatch";
+
+test("queue errors distinguish rejected requests from accepted runs without leaking details", () => {
+  const cause = new Error("sensitive test value");
+  for (const [status, message] of [
+    [401, /rejected access/],
+    [403, /rejected access/],
+    [404, /task not found/],
+    [422, /rejected the research request/],
+    [429, /rate limited/],
+    [500, /before retrying/],
+  ] as const) {
+    const output = dispatchFailure(Object.assign(cause, { status }));
+    assert.match(output, message);
+    assert.doesNotMatch(output, /sensitive/);
+  }
+  assert.match(
+    dispatchFailure(
+      new Error("Resource run_abc was already created, but token failed"),
+    ),
+    /accepted/,
+  );
+});
 
 test("missing login, organization, and role fail closed", () => {
   const options = { redirectOnMissing: false, adminOnly: true };

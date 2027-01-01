@@ -13,6 +13,7 @@ import {
 } from "@/db/queries/leads";
 import { campaignIdSchema } from "@/lib/validators/campaigns";
 import { tasks } from "@trigger.dev/sdk";
+import { dispatchFailure } from "@/lib/research/dispatch";
 import type { startCampaignResearch } from "@/src/trigger/research";
 
 export type StartResearchResult =
@@ -22,6 +23,7 @@ export type StartResearchResult =
 export async function startResearchAction(
   campaignId: string,
 ): Promise<StartResearchResult> {
+  let stage = "authentication";
   try {
     const parsedId = campaignIdSchema.safeParse(campaignId);
     if (!parsedId.success) {
@@ -31,8 +33,10 @@ export async function startResearchAction(
     const { orgId } = await requireWorkspaceContext({
       redirectOnMissing: false,
     });
+    stage = "workspace";
     const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
 
+    stage = "quota";
     const quota = await getWorkspaceQuotaSnapshot(workspace.id);
     if (quota.planStatus === "paused" || quota.planStatus === "canceled") {
       return {
@@ -48,6 +52,7 @@ export async function startResearchAction(
       };
     }
 
+    stage = "campaign";
     const campaign = await getCampaignById(workspace.id, parsedId.data);
     if (!campaign) {
       return { ok: false, error: "Campaign not found." };
@@ -63,8 +68,21 @@ export async function startResearchAction(
         error:
           "Workspace research spending safeguard reached. Contact support for review.",
       };
-    if (!process.env.TRIGGER_SECRET_KEY?.trim())
-      return { ok: false, error: "Research queue unavailable. Ask support to check Trigger.dev." };
+    const secret = process.env.TRIGGER_SECRET_KEY;
+    if (
+      !secret?.trim() ||
+      secret !== secret.trim() ||
+      (process.env.VERCEL_ENV === "production" &&
+        !secret.startsWith("tr_prod_"))
+    ) {
+      console.warn("research.dispatch_failed", { stage: "configuration" });
+      return {
+        ok: false,
+        error:
+          "Research queue configuration error. Check the Trigger.dev secret key for this environment.",
+      };
+    }
+    stage = "leads";
     const pendingLeads = await getPendingKeptLeadsForCampaign(
       workspace.id,
       campaign.id,
@@ -76,23 +94,50 @@ export async function startResearchAction(
       };
     }
 
+    stage = "trigger";
     await tasks.trigger<typeof startCampaignResearch>(
       "start-campaign-research",
-      { workspaceId: workspace.id, campaignId: campaign.id, run: crypto.randomUUID() },
-      { idempotencyKey: "research-" + workspace.id + "-" + campaign.id, idempotencyKeyTTL: "30s" },
+      {
+        workspaceId: workspace.id,
+        campaignId: campaign.id,
+        run: crypto.randomUUID(),
+      },
+      {
+        idempotencyKey: "research-" + workspace.id + "-" + campaign.id,
+        idempotencyKeyTTL: "30s",
+      },
     );
 
-    revalidatePath(`/campaigns/${campaign.id}`);
-    revalidatePath("/dashboard");
+    try {
+      revalidatePath(`/campaigns/${campaign.id}`);
+      revalidatePath("/dashboard");
+    } catch {
+      console.warn("research.refresh_failed");
+    }
 
     return { ok: true, queuedCount: pendingLeads.length };
   } catch (error) {
     if (error instanceof WorkspaceAuthError) {
       return { ok: false, error: error.message };
     }
+    const status =
+      error instanceof Error && "status" in error ? error.status : null;
+    console.warn("research.dispatch_failed", {
+      stage,
+      status:
+        typeof status === "number" &&
+        Number.isInteger(status) &&
+        status >= 100 &&
+        status <= 599
+          ? status
+          : null,
+    });
     return {
       ok: false,
-      error: "Could not start research job. Please try again.",
+      error:
+        stage === "trigger"
+          ? dispatchFailure(error)
+          : "Could not load campaign or workspace details. Refresh the page and try again.",
     };
   }
 }
