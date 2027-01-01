@@ -20,16 +20,16 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   metadataBase:new URL(process.env.NEXT_PUBLIC_APP_URL||"http://localhost:3000"),
-  openGraph:{type:"website",siteName:"Unscrib",title:"Unscrib | Review cold email drafts",description:"Import a CSV, check public sources and approve drafts for Smartlead or CSV export."},
+  openGraph:{type:"website",siteName:"Unscrib",title:"Unscrib | Review cold email drafts",description:"Import a CSV, check public sources and approve drafts for copy or CSV export."},
   title: "Unscrib — Source-linked cold-email review queue",
   description:
-    "Review cold email drafts with public sources. Approve leads for Smartlead or download your full campaign as CSV.",
+    "Review cold email drafts with public sources. Copy approved emails or download your full campaign as CSV.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
+      lang="en" suppressHydrationWarning
       className={cn(
         "h-full scroll-smooth antialiased",
         geistSans.variable,
@@ -38,6 +38,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         manrope.variable
       )}
     >
+      <head><script dangerouslySetInnerHTML={{__html: 'try{document.documentElement.dataset.shell=document.cookie.split("; ").includes("unscrib-theme=light")?"light":"dark"}catch{}'}} /></head>
       <body className="min-h-full flex flex-col">
         <ClerkProvider appearance={{ theme: shadcn }}>
           {children}

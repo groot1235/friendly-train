@@ -1,3 +1,4 @@
+import { productTier, tiersEnabled } from "./plans";
 import { applyBilling, billingTarget } from "@/db/queries/billing";
 import { getDodoClient, PLAN_MONTHLY_PRICE_CENTS } from "./dodo";
 import { billingWorkspaceId, subscriptionId } from "./validators/billing";
@@ -45,13 +46,18 @@ export async function synchronizeBilling(
   const w = await billingTarget(wid);
   if (!w) throw new Error("Unknown billing account");
   const s = await client.subscriptions.retrieve(subId);
+  const tier = productTier(s.product_id);
   if (
     s.subscription_id !== subId ||
-    !process.env.DODO_PAYMENTS_PRODUCT_ID ||
-    s.product_id !== process.env.DODO_PAYMENTS_PRODUCT_ID ||
+    !tier ||
+    (tier === "starter" &&
+      !tiersEnabled() &&
+      w.tier !== "starter" &&
+      w.checkoutTier !== "starter") ||
     s.quantity !== 1 ||
     s.currency !== "USD" ||
-    s.recurring_pre_tax_amount !== PLAN_MONTHLY_PRICE_CENTS ||
+    s.recurring_pre_tax_amount !==
+      (tier === "starter" ? 4900 : PLAN_MONTHLY_PRICE_CENTS) ||
     s.payment_frequency_interval !== "Month" ||
     s.payment_frequency_count !== 1 ||
     s.on_demand ||
@@ -90,7 +96,16 @@ export async function synchronizeBilling(
         ).items,
       )
     : null;
+  if (w.dodoSubscriptionId !== subId && (w.checkoutTier ?? "pro") !== tier)
+    throw Error("Unexpected checkout product");
+  // Legacy Pro remains on Clerk's existing three-seat organization limit.
+  if (tier !== w.tier) {
+    if (!period) throw Error("Tier change requires a verified paid period");
+    const { enforceSeats } = await import("./seats");
+    await enforceSeats(w.clerkOrgId, tier, true);
+  }
   await applyBilling(wid, w.billingRevision, delivery, {
+    tier,
     subscription: subId,
     customer: s.customer.customer_id,
     token,
@@ -106,7 +121,10 @@ export async function refreshBilling(workspaceId: string) {
   if (w.checkoutToken) {
     const page = await getDodoClient().subscriptions.list({
       q: w.checkoutToken,
-      product_id: process.env.DODO_PAYMENTS_PRODUCT_ID,
+      product_id:
+        w.checkoutTier === "starter"
+          ? process.env.DODO_STARTER_PRODUCT_ID
+          : process.env.DODO_PAYMENTS_PRODUCT_ID,
     });
     const match = page.items.find(
       (x) => x.metadata?.checkoutToken === w.checkoutToken,

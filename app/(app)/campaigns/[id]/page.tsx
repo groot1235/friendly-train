@@ -2,7 +2,7 @@ import { workspaceRead } from "@/db/queries/workspaces";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Loader2 } from "lucide-react";
 import { cn } from "cn";
 import { requireWorkspaceContext } from "@/lib/auth";
 import {
@@ -108,6 +108,19 @@ async function CampaignDetailContent({
     ]),
   );
 
+  const { readyForReview, noSource, failed, pending, researching, blocked } =
+    researchSummary;
+  const processed = readyForReview + noSource + failed;
+  const remaining = researching + pending;
+  const totalResearch = processed + remaining;
+  const stale = campaign.status === "researching" && campaign.stale;
+  const running =
+    !stale &&
+    (researching > 0 || campaign.status === "researching") &&
+    remaining > 0;
+  const percent = totalResearch
+    ? Math.round((100 * processed) / totalResearch)
+    : 0;
   const filterTabs: Array<{ value: LeadFilter; label: string; count: number }> =
     [
       { value: "all", label: "All", count: campaign.totalRows },
@@ -120,7 +133,7 @@ async function CampaignDetailContent({
       <header className="-mx-4 flex min-h-[50px] items-center gap-2 border-b border-neutral-200 px-4 py-2 sm:-mx-5 sm:px-5">
         <Link
           href="/dashboard"
-          className="text-[13px] text-neutral-500 hover:text-foreground"
+          className="shrink-0 whitespace-nowrap text-[13px] text-neutral-500 hover:text-foreground"
         >
           Campaigns
         </Link>
@@ -154,8 +167,12 @@ async function CampaignDetailContent({
 
           <div className="flex flex-wrap items-start gap-2 sm:pr-4">
             <StartResearchButton
+              key={campaign.id}
               campaignId={campaign.id}
-              pendingCount={researchSummary.retryableCount}
+              dispatchId={campaign.dispatchId}
+              stale={stale}
+              summary={researchSummary}
+              running={running}
             />
             <Link
               href={`/campaigns/${campaign.id}/review`}
@@ -246,6 +263,36 @@ async function CampaignDetailContent({
         <span className="font-mono text-xs text-muted-foreground tabular-nums">
           API Cost: {formatCents(researchSummary.totalApiCostCents)}
         </span>
+        {running && (
+          <div className="w-full space-y-2 text-muted-foreground">
+            <div className="flex flex-wrap justify-between gap-1">
+              <span>
+                Research continues in the background · {remaining} remaining
+              </span>
+              <span className="tabular-nums">
+                {processed} of {totalResearch} processed · {percent}%
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Research processed"
+              aria-valuenow={processed}
+              aria-valuemax={totalResearch}
+              className="h-1 overflow-hidden rounded-full bg-muted"
+            >
+              <div
+                className="h-full bg-blue-500 motion-safe:transition-[width]"
+                style={{ width: percent + "%" }}
+              />
+            </div>
+          </div>
+        )}
+        {!remaining && failed > 0 && (
+          <p className="w-full text-muted-foreground">
+            {readyForReview + noSource} drafts ready · {failed - blocked}{" "}
+            retryable · {blocked} blocked by limits
+          </p>
+        )}
       </div>
 
       {/* Leads Table with Filter Tabs */}
@@ -297,7 +344,8 @@ async function CampaignDetailContent({
                   <TableHead>Name</TableHead>
                   <TableHead>Email</TableHead>
                   <TableHead>Website</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>Cleanup</TableHead>
+                  <TableHead>Research</TableHead>
                   <TableHead className="px-5">Reason</TableHead>
                 </TableRow>
               </TableHeader>
@@ -340,6 +388,32 @@ async function CampaignDetailContent({
                         >
                           {lead.exclusionStatus}
                         </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {lead.exclusionStatus === "dropped" ? (
+                          "—"
+                        ) : lead.researchStatus === "researching" ? (
+                          <span className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-300">
+                            <Loader2
+                              aria-hidden
+                              className="size-3 motion-safe:animate-spin"
+                            />
+                            Researching
+                          </span>
+                        ) : lead.researchStatus === "ready_for_review" ? (
+                          "Ready"
+                        ) : lead.researchStatus === "no_source" ? (
+                          "No source"
+                        ) : lead.researchStatus === "failed" ? (
+                          (blocked > 0 && lead.researchStage === "blocked") ||
+                          lead.apiCostCents >= 9 ? (
+                            "Limit reached"
+                          ) : (
+                            <span className="text-destructive">Failed</span>
+                          )
+                        ) : (
+                          "Pending"
+                        )}
                       </TableCell>
                       <TableCell className="px-5 text-xs text-muted-foreground">
                         {reasonLabel}

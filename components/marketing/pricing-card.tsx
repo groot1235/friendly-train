@@ -14,37 +14,35 @@ import {
 } from "@/components/ui/card";
 
 const includedFeatures = [
-  "Up to 1,000 approved leads per billing cycle",
-  "Maximum 3 team seats",
+  "Four touches per lead",
   "Live public source URL next to every factual claim",
   "Keyboard review queue (J approve, E edit, K reject)",
-  "Direct Smartlead API push (approved leads only)",
+  "Copy approved emails to your own mailbox",
   "Pause or schedule cancellation in Billing",
   "Rejected and skipped drafts do not consume approvals",
   "Export CSV forever (even after cancel)",
 ];
 
-export function PricingCard() {
+export function PricingCard({starter,pro}:{starter?:boolean;pro?:boolean}) {
   return (
     <Card className="mx-auto max-w-lg border border-border bg-card shadow-sm ring-0">
       <CardHeader className="gap-2 border-b border-border pb-6">
         <div className="flex items-center justify-between gap-3">
-          <CardTitle className="text-lg font-semibold">Team Plan</CardTitle>
+          <CardTitle className="text-lg font-semibold">{starter?"Starter":pro?"Pro":"Team Plan"}</CardTitle>
           <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200">
             Flat rate
           </span>
         </div>
         <div className="flex items-baseline gap-1.5 pt-1">
           <span className="text-4xl font-bold tracking-tight text-foreground tabular-nums">
-            $149
+            {starter?"$49":"$149"}
           </span>
           <span className="text-sm text-muted-foreground">
             /month per workspace
           </span>
         </div>
         <CardDescription>
-          One predictable price for outbound teams and agencies running real
-          review volume.
+          {starter?"250 approvals per cycle · 1 seat":"1,000 approvals per cycle · 3 seats"}
         </CardDescription>
       </CardHeader>
 

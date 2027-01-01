@@ -27,7 +27,7 @@ export default function RefundPage() {
       <section>
         <h2>1. First 7 days — full refund</h2>
         <p>
-          If you subscribe to the $149/month plan and decide Unscrib isn&apos;t
+          If you subscribe to a paid monthly plan and decide Unscrib isn&apos;t
           a fit within the first 7 calendar days of your initial charge—and no
           campaign has been pushed to Smartlead—you are eligible for a{" "}
           <strong>100% full refund</strong>.

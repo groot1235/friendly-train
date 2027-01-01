@@ -1,7 +1,17 @@
+import { isSafePublicUrl } from "@/lib/research/verify-url";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { campaigns, leads } from "@/db/schema";
 
+// A per-lead cap is final. A workspace block can lift after a renewal.
+function researchBlocked(workspaceId: string) {
+  return sql`(api_cost_cents>=9 or (research_stage is not distinct from 'blocked' and not exists (
+ select 1 from workspaces w cross join lateral workspace_allowance(w,now()) q
+ where w.id=${workspaceId} and q.available and q.used<q.capacity and
+ (case when w.spend_period is distinct from w.period_start then 0 else w.research_spend end)
+ < (case when w.plan_status='trial' then ${researchBudget(true)}::int else ${researchBudget(false)}::int end)
+)))`;
+}
 export async function getPendingKeptLeadsForCampaign(
   workspaceId: string,
   campaignId: string,
@@ -11,6 +21,7 @@ export async function getPendingKeptLeadsForCampaign(
       id: leads.id,
       campaignId: leads.campaignId,
       researchStatus: leads.researchStatus,
+      researchRun: leads.researchRun,
     })
     .from(leads)
     .where(
@@ -19,6 +30,7 @@ export async function getPendingKeptLeadsForCampaign(
         eq(leads.campaignId, campaignId),
         eq(leads.exclusionStatus, "kept"),
         inArray(leads.researchStatus, ["pending", "failed"]),
+        sql`not ${researchBlocked(workspaceId)}`,
       ),
     );
 }
@@ -80,6 +92,26 @@ export async function reserveResearch(
   return rows[0]?.ok === true;
 }
 
+export async function beginResearch(
+  workspaceId: string,
+  campaignId: string,
+  run: string,
+) {
+  const { rows } = await db.execute(
+    sql`select begin_research(${workspaceId},${campaignId},${run},${researchBudget(true)},${researchBudget(false)}) n`,
+  );
+  return Number(rows[0].n);
+}
+export async function abandonQueued(
+  workspaceId: string,
+  campaignId: string,
+  run: string,
+) {
+  await db.execute(
+    sql`update leads set research_status='failed',research_stage='dispatch_failed' where workspace_id=${workspaceId} and campaign_id=${campaignId} and research_run=${run} and research_stage='queued' and research_status='pending'`,
+  );
+  await recomputeCampaignResearchStatus(workspaceId, campaignId, run);
+}
 export async function failResearch(
   workspaceId: string,
   campaignId: string,
@@ -95,7 +127,7 @@ export async function failResearch(
         eq(leads.campaignId, campaignId),
         eq(leads.id, leadId),
         eq(leads.researchRun, run),
-        eq(leads.researchStatus, "researching"),
+        inArray(leads.researchStatus, ["pending", "researching"]),
       ),
     );
 }
@@ -110,8 +142,12 @@ export async function saveLeadDraftAndComplete(
   const verified = !!(
     data.claim &&
     data.sourceUrl &&
-    data.sourceSnippet?.includes(data.claim)
+    isSafePublicUrl(data.sourceUrl) &&
+    data.sourceSnippet === data.claim &&
+    data.touch1.includes(data.claim)
   );
+  if (!verified && (data.claim || data.sourceUrl || data.sourceSnippet))
+    throw new Error("Inconsistent draft evidence");
   await db.execute(sql`with completed as (
  update leads set research_status=${verified ? "ready_for_review" : "no_source"}::research_status,updated_at=now() at time zone 'UTC'
  where workspace_id=${workspaceId} and campaign_id=${campaignId} and id=${leadId} and research_run=${run} and research_status='researching'
@@ -140,26 +176,12 @@ export async function updateCampaignStatus(
 export async function recomputeCampaignResearchStatus(
   workspaceId: string,
   campaignId: string,
+  run: string,
 ) {
-  const [remaining] = await db
-    .select({
-      activeCount: sql<number>`count(*)::int`,
-    })
-    .from(leads)
-    .where(
-      and(
-        eq(leads.workspaceId, workspaceId),
-        eq(leads.campaignId, campaignId),
-        eq(leads.exclusionStatus, "kept"),
-        inArray(leads.researchStatus, ["pending", "researching"]),
-      ),
-    );
-
-  if ((remaining?.activeCount ?? 0) === 0) {
-    return updateCampaignStatus(workspaceId, campaignId, "ready");
-  }
-
-  return null;
+  return db.execute(sql`update campaigns set heartbeat=now(),status=case when exists(
+ select from leads where workspace_id=${workspaceId} and campaign_id=${campaignId} and exclusion_status='kept' and research_status in ('pending','researching')
+ ) then 'researching'::campaign_status else 'ready'::campaign_status end
+ where workspace_id=${workspaceId} and id=${campaignId} and dispatch_id=${run} and status='researching'`);
 }
 
 export async function getCampaignResearchSummary(
@@ -168,7 +190,7 @@ export async function getCampaignResearchSummary(
 ) {
   const [row] = await db
     .select({
-      blocked: sql<number>`count(*) filter(where research_stage='blocked')::int`,
+      blocked: sql<number>`count(*) filter(where research_status='failed' and ${researchBlocked(workspaceId)})::int`,
       pending: sql<number>`count(*) filter (where ${leads.researchStatus} = 'pending')::int`,
       researching: sql<number>`count(*) filter (where ${leads.researchStatus} = 'researching')::int`,
       ready_for_review: sql<number>`count(*) filter (where ${leads.researchStatus} = 'ready_for_review')::int`,
@@ -198,7 +220,7 @@ export async function getCampaignResearchSummary(
     readyForReview,
     noSource,
     failed,
-    retryableCount: pending + failed,
+    retryableCount: pending + failed - (row?.blocked ?? 0),
     totalApiCostCents: row?.totalApiCostCents ?? 0,
   };
 }

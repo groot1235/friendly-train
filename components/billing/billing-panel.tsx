@@ -31,6 +31,8 @@ import {
 } from "@/components/ui/card";
 
 interface BillingPanelProps {
+  tiers?: boolean;
+  starter?: boolean;
   planStatus: "trial" | "active" | "paused" | "canceled";
   admin: boolean;
   providerState: string | null;
@@ -62,6 +64,8 @@ const PLAN_BADGE_CLASSES: Record<BillingPanelProps["planStatus"], string> = {
 export function BillingPanel({
   planStatus,
   admin,
+  tiers,
+  starter,
   providerState,
   label,
   monthlyQuota,
@@ -86,11 +90,11 @@ export function BillingPanel({
       ? Math.min(100, Math.round((approvedCount / monthlyQuota) * 100))
       : 0;
 
-  const handleCheckout = async () => {
+  const handleCheckout = async (tier: "starter" | "pro" = "pro") => {
     setMessage(null);
     setIsCheckingOut(true);
 
-    const result = await startCheckoutAction();
+    const result = await startCheckoutAction(tier);
     if (!result.ok) {
       setIsCheckingOut(false);
       setMessage({ type: "error", text: result.error });
@@ -153,8 +157,11 @@ export function BillingPanel({
               Workspace subscription
             </CardTitle>
             <CardDescription>
-              $149/month per workspace · 1,000 approved leads per billing cycle
-              · maximum 3 team seats
+              {starter
+                ? "Starter · $49/month · 250 approvals per cycle · 1 seat"
+                : tiers
+                  ? "Starter $49/month · 250 approvals · 1 seat. Pro $149/month · 1,000 approvals · 3 seats."
+                  : "$149/month per workspace · 1,000 approved leads per billing cycle · maximum 3 team seats"}
             </CardDescription>
           </div>
           <Badge
@@ -225,20 +232,32 @@ export function BillingPanel({
         ) : (
           <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/40 py-4">
             {status === "trial" || status === "canceled" ? (
-              <Button
-                type="button"
-                disabled={isCheckingOut}
-                onClick={() => void handleCheckout()}
-              >
-                {isCheckingOut ? (
-                  <>
-                    <Loader2 className="size-4 animate-spin" />
-                    Redirecting to checkout...
-                  </>
-                ) : (
-                  "Upgrade for $149/month"
+              <>
+                {tiers && (
+                  <Button
+                    disabled={isCheckingOut}
+                    onClick={() => void handleCheckout("starter")}
+                  >
+                    Starter · $49/month
+                  </Button>
                 )}
-              </Button>
+                <Button
+                  type="button"
+                  disabled={isCheckingOut}
+                  onClick={() => void handleCheckout()}
+                >
+                  {isCheckingOut ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      Redirecting to checkout...
+                    </>
+                  ) : tiers ? (
+                    "Pro · $149/month"
+                  ) : (
+                    "Upgrade for $149/month"
+                  )}
+                </Button>
+              </>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 {hasCustomerId && (

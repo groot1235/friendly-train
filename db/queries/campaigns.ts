@@ -1,4 +1,12 @@
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import {
+  getTableColumns,
+  and,
+  asc,
+  desc,
+  eq,
+  isNotNull,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/db";
 import { campaigns, leads } from "@/db/schema";
 import type { ClassifiedLead, CleanupSummary } from "@/lib/csv-cleanup";
@@ -16,7 +24,10 @@ export async function listCampaignsByWorkspace(workspaceId: string) {
 
 export async function getCampaignById(workspaceId: string, campaignId: string) {
   const [campaign] = await db
-    .select()
+    .select({
+      ...getTableColumns(campaigns),
+      stale: sql<boolean>`(heartbeat is null or heartbeat<=now()-interval '10 minutes')`,
+    })
     .from(campaigns)
     .where(
       and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.id, campaignId)),

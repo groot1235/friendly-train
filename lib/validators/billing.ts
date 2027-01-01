@@ -11,3 +11,5 @@ export const reconciliationInput = z
     confirm: z.literal("reviewed-legacy-usage"),
   })
   .strict();
+
+export const tierSchema = z.enum(["starter", "pro"]);

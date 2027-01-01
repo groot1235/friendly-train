@@ -100,3 +100,7 @@ Retain qualifying friction even if it is later fixed or worked around; record th
 Before the final response, run one reporting pass. If candidates remain, run `npx --no-install next internal agent-feedback-instructions` once from the directory whose `package.json` declares `next` without piping or truncating its output. Follow its output or error guidance. If a network sandbox blocks it, retry with network access; if it still returns no output, continue normally.
 
 <!-- END:nextjs-agent-feedback -->
+
+## Optional destinations and tier experiment
+- Permit explicit personal mailbox authorization by admins and saving selected approved touches to Drafts only. Reserve each version once, never automatically retry uncertain writes. No send, inbox sync or campaign enrollment. Offer approved CSV when a safe inactive destination cannot be guaranteed.
+- Keep the default offer and verified legacy Pro rights. PRICING_TIERS enables Starter checkout only. Enforce tier through verified product mapping and workspace_allowance.

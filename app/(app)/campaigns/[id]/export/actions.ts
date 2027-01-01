@@ -1,206 +1,114 @@
 "use server";
-
+import { tasks } from "@trigger.dev/sdk";
 import { revalidatePath } from "next/cache";
-import { requireWorkspaceContext, WorkspaceAuthError } from "@/lib/auth";
+import { requireWorkspaceContext } from "@/lib/auth";
+import { getOrCreateWorkspaceByClerkOrgId } from "@/db/queries/workspaces";
+import { boxes, preview, reserveWrite, binding } from "@/db/queries/mailbox";
+import { config, unpack } from "@/lib/mailbox";
 import {
-  getOrCreateWorkspaceByClerkOrgId,
-  getWorkspaceSmartleadKeyEncrypted,
-} from "@/db/queries/workspaces";
-import { getCampaignById } from "@/db/queries/campaigns";
-import {
-  claimPush,
-  listUnpushedApprovedLeads,
-  markLeadsPushedToSmartlead,
-} from "@/db/queries/export";
-import { decryptSecret } from "@/lib/crypto";
-import {
-  listSmartleadCampaigns,
-  pushLeadsToSmartleadCampaign,
-  type SmartleadCampaign,
-} from "@/lib/smartlead";
-import { pushToSmartleadSchema } from "@/lib/validators/integrations";
-import { logEvent } from "@/lib/logger";
+  previewSchema,
+  saveSchema,
+  providerSchema,
+  messageSchema,
+} from "@/lib/validators/mailbox";
+import type { saveMailboxDraft } from "@/src/trigger/mailbox";
 
-export type ListSmartleadCampaignsResult =
-  | { ok: true; campaigns: SmartleadCampaign[] }
-  | { ok: false; error: string };
-
-export type PushApprovedLeadsResult =
-  | {
-      ok: true;
-      pushedCount: number;
-      skippedCount: number;
-      failedBatches: number;
-    }
-  | { ok: false; error: string };
-
-export async function listSmartleadCampaignsAction(): Promise<ListSmartleadCampaignsResult> {
+async function context() {
+  const { orgId, userId, admin } = await requireWorkspaceContext({
+    redirectOnMissing: false,
+  });
+  const { id } = await getOrCreateWorkspaceByClerkOrgId(orgId);
+  return { id, userId, admin };
+}
+export async function approvedPreview(input: unknown) {
   try {
-    const { orgId } = await requireWorkspaceContext({
-      redirectOnMissing: false,
-    });
-    const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
-
-    const encrypted = await getWorkspaceSmartleadKeyEncrypted(workspace.id);
-    if (!encrypted) {
-      return {
-        ok: false,
-        error: "Smartlead API key is not connected.",
-      };
-    }
-
-    const apiKey = decryptSecret(encrypted);
-    const campaigns = await listSmartleadCampaigns(apiKey);
+    const { campaignId, mailbox, touch } = previewSchema.parse(input);
+    const { id, userId, admin } = await context();
+    const options = (
+      admin && process.env.TRIGGER_SECRET_KEY ? await boxes(id, userId) : []
+    )
+      .flatMap((b) => {
+        try {
+          const provider = providerSchema.parse(b.provider);
+          return config(provider)
+            ? [
+                {
+                  id: b.id,
+                  provider,
+                  email: unpack(b.credentials, binding(b) + b.identity).email,
+                },
+              ]
+            : [];
+        } catch {
+          return [];
+        }
+      })
+      .sort((a, b) => a.provider.localeCompare(b.provider));
+    const selected = mailbox ?? options[0]?.id ?? null;
     return {
-      ok: true,
-      campaigns: campaigns.filter((c) =>
-        ["DRAFT", "PAUSED"].includes(c.status.toUpperCase()),
-      ),
+      ok: true as const,
+      options,
+      rows: await preview(id, campaignId, touch, userId, selected),
     };
-  } catch (error) {
-    if (error instanceof WorkspaceAuthError) {
-      return { ok: false, error: error.message };
-    }
+  } catch {
     return {
-      ok: false,
-      error: "Could not load Smartlead campaigns.",
+      ok: false as const,
+      error: "Cannot load approved copy. Refresh and try again.",
     };
   }
 }
-
-export async function pushApprovedLeadsAction(input: {
-  campaignId: string;
-  smartleadCampaignId: string;
-}): Promise<PushApprovedLeadsResult> {
+export async function queueDrafts(input: unknown) {
   try {
-    const parsed = pushToSmartleadSchema.safeParse(input);
-    if (!parsed.success) {
-      return {
-        ok: false,
-        error: parsed.error.issues[0]?.message ?? "Invalid push request.",
-      };
-    }
-
-    const { orgId } = await requireWorkspaceContext({
-      redirectOnMissing: false,
-    });
-    const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
-
-    const campaign = await getCampaignById(
-      workspace.id,
-      parsed.data.campaignId,
-    );
-    if (!campaign) {
-      return { ok: false, error: "Campaign not found." };
-    }
-
-    const encrypted = await getWorkspaceSmartleadKeyEncrypted(workspace.id);
-    if (!encrypted) {
-      return {
-        ok: false,
-        error:
-          "Connect your Smartlead API key in Settings → Integrations first.",
-      };
-    }
-
-    const unpushedLeads = await listUnpushedApprovedLeads(
-      workspace.id,
-      campaign.id,
-    );
-    if (unpushedLeads.length === 0) {
-      return {
-        ok: false,
-        error: "No unpushed approved leads are ready to send.",
-      };
-    }
-
-    const apiKey = decryptSecret(encrypted);
-    const dest = parsed.data.smartleadCampaignId;
-    const pushResult = {
-      pushedCount: 0,
-      failedBatches: 0,
-      skippedCount: 0,
-      pushedLeadIds: [] as string[],
-    };
-    for (const candidate of unpushedLeads) {
-      const target = (await listSmartleadCampaigns(apiKey)).find(
-        (c) => String(c.id) === dest,
+    const { campaignId, items, subject, mailbox, touch } =
+      saveSchema.parse(input);
+    const { id, userId, admin } = await context();
+    if (!admin || !process.env.TRIGGER_SECRET_KEY) throw Error();
+    const box = (await boxes(id, userId)).find((b) => b.id === mailbox);
+    if (!box || !config(providerSchema.parse(box.provider))) throw Error();
+    const rows = await preview(id, campaignId, touch, userId, mailbox);
+    const results: Record<string, string> = {};
+    for (const item of items) {
+      const row = rows.find(
+        (r) => r.id === item.id && r.version === item.version,
       );
-      if (!target || !["DRAFT", "PAUSED"].includes(target.status.toUpperCase()))
-        return {
-          ok: false,
-          error:
-            "Choose a draft or paused Smartlead campaign. Check any previous uploads before continuing.",
-        };
-      const token = crypto.randomUUID();
-      const lead = await claimPush(
-        workspace.id,
-        campaign.id,
-        candidate.id,
-        token,
-        dest,
+      if (
+        !row ||
+        !messageSchema.safeParse({ to: row.email, body: row.body, subject })
+          .success
+      ) {
+        results[item.id] = "Review changed copy or exclusions.";
+        continue;
+      }
+      const operation = await reserveWrite(
+        box,
+        item.id,
+        touch,
+        item.version,
+        subject,
       );
-      if (!lead) continue;
-      const result = await pushLeadsToSmartleadCampaign(apiKey, dest, [lead]);
-      if (result.pushedLeadIds.includes(lead.id)) {
-        await markLeadsPushedToSmartlead(
-          workspace.id,
-          campaign.id,
-          lead.id,
-          token,
-          dest,
-        );
-        pushResult.pushedLeadIds.push(lead.id);
-        pushResult.pushedCount++;
-      } else {
-        pushResult.failedBatches += result.failedBatches;
-        pushResult.skippedCount += result.skippedCount;
-        if (result.failedBatches) break;
+      if (!operation) {
+        results[item.id] =
+          "Already reserved or unavailable. Check Drafts before continuing.";
+        continue;
+      }
+      try {
+        await tasks.trigger<typeof saveMailboxDraft>("save-mailbox-draft", {
+          workspaceId: id,
+          operation,
+        });
+        results[item.id] = "Queued";
+      } catch {
+        results[item.id] =
+          "Dispatch uncertain. Check progress before retrying.";
       }
     }
-
-    revalidatePath(`/campaigns/${campaign.id}/export`);
-    revalidatePath(`/campaigns/${campaign.id}`);
-    revalidatePath("/dashboard");
-
-    if (pushResult.pushedLeadIds.length === 0 && pushResult.failedBatches > 0) {
-      logEvent("error", "smartlead.push.partial_failure", {
-        pushedCount: pushResult.pushedCount,
-        skippedCount: pushResult.skippedCount,
-        failedBatches: pushResult.failedBatches,
-      });
-      return {
-        ok: false,
-        error:
-          "Upload unconfirmed. Check Smartlead before asking support to release the lead.",
-      };
-    }
-
-    logEvent(
-      pushResult.failedBatches > 0 ? "warn" : "info",
-      pushResult.failedBatches > 0
-        ? "smartlead.push.partial_failure"
-        : "smartlead.push.completed",
-      {
-        pushedCount: pushResult.pushedCount,
-        skippedCount: pushResult.skippedCount,
-        failedBatches: pushResult.failedBatches,
-      },
-    );
-
+    revalidatePath("/campaigns/" + campaignId + "/export");
+    return { ok: true as const, results };
+  } catch {
     return {
-      ok: true,
-      pushedCount: pushResult.pushedCount,
-      skippedCount: pushResult.skippedCount,
-      failedBatches: pushResult.failedBatches,
-    };
-  } catch (error) {
-    if (error instanceof WorkspaceAuthError) {
-      return { ok: false, error: error.message };
-    }
-    return {
-      ok: false,
-      error: "Check Smartlead and the integration key before trying again.",
+      ok: false as const,
+      error:
+        "Check your mailbox connection, access and subject. Refresh progress before retrying.",
     };
   }
 }

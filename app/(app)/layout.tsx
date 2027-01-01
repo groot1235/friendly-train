@@ -9,7 +9,7 @@ import { AppShell, type SidebarQuota } from "@/components/app/sidebar";
 
 async function ShellWithQuota({ children }: { children: React.ReactNode }) {
   const { orgId } = await requireWorkspaceContext();
-  const initialDark = (await cookies()).get("unscrib-theme")?.value === "dark";
+  const initialDark = (await cookies()).get("unscrib-theme")?.value !== "light";
   let quota: SidebarQuota | null = null;
 
   if (process.env.DATABASE_URL?.trim()) {
@@ -45,7 +45,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-background lg:pl-[248px]">
+        <div className="shell-fallback min-h-screen bg-background lg:pl-[248px]">
           <div className="h-[50px] border-b border-border bg-background px-6" />
           <div className="px-6 py-5">
             <div className="h-8 w-44 animate-pulse rounded-[6px] bg-muted" />

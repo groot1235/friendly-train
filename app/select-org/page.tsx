@@ -6,13 +6,13 @@ import { LogoMark } from "@/components/brand/logo";
 
 export default function SelectOrgPage() {
   return (
-    <Suspense>
+    <Suspense fallback={<div className="shell-fallback min-h-screen bg-background" />}>
       <Selector />
     </Suspense>
   );
 }
 async function Selector() {
-  const dark = (await cookies()).get("unscrib-theme")?.value === "dark";
+  const dark = (await cookies()).get("unscrib-theme")?.value !== "light";
   return (
     <div
       className={
@@ -39,7 +39,7 @@ async function Selector() {
             Choose your workspace
           </h1>
           <p className="mt-2 text-[13px] text-muted-foreground">
-            Each Unscrib workspace includes up to 3 team seats.
+            Seat limits include the workspace owner.
           </p>
         </div>
 

@@ -1,3 +1,4 @@
+import {planSummary} from "@/lib/plans";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage } from "@/components/marketing/legal-page";
@@ -21,8 +22,7 @@ export default function TermsPage() {
           Unscrib is a human-in-the-loop software tool that ingests CSV lead
           lists you provide, searches public web pages for verifiable context,
           generates draft cold emails paired with source URLs, and lets your
-          team approve, edit, skip, export, or push approved leads to your own
-          Smartlead account.
+          team approve, edit, skip, export or copy approved emails.
         </p>
         <p>
           <strong>Unscrib does not send emails automatically</strong> and does
@@ -34,8 +34,7 @@ export default function TermsPage() {
       <section>
         <h2>2. Your outreach &amp; legal compliance</h2>
         <p>
-          You send emails from your own connected mailboxes (for example via
-          Smartlead or Instantly) strictly to lead lists that you have supplied
+          Optional Gmail or Outlook access saves only explicitly selected approved drafts. Use your own mailbox to send manually. You must follow provider rules, including restrictions on unsolicited commercial mail and spam. Disconnect in Integrations and revoke consent with your provider. Existing drafts remain in your mailbox. Smartlead and Instantly imports are manual and may cost extra. Send strictly to lead lists that you have supplied
           and have a lawful right to contact. You are solely responsible for:
         </p>
         <ul>
@@ -80,7 +79,7 @@ export default function TermsPage() {
       <section>
         <h2>4. Subscription, billing &amp; cancellation</h2>
         <p>
-          Unscrib costs <strong>$149/month per workspace</strong> for 1,000 approved leads per billing cycle and a maximum of 3 team seats. Payments are processed by our merchant of record,{" "}
+          <strong>{planSummary()}</strong> Payments are processed by our merchant of record,{" "}
           <strong>Dodo Payments</strong>.
         </p>
         <ul>

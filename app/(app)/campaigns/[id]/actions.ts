@@ -9,6 +9,8 @@ import {
 import { getCampaignById } from "@/db/queries/campaigns";
 import {
   researchBudget,
+  beginResearch,
+  abandonQueued,
   getPendingKeptLeadsForCampaign,
 } from "@/db/queries/leads";
 import { campaignIdSchema } from "@/lib/validators/campaigns";
@@ -18,11 +20,12 @@ import type { startCampaignResearch } from "@/src/trigger/research";
 
 export type StartResearchResult =
   | { ok: true; queuedCount: number }
-  | { ok: false; error: string };
+  | { ok: false; error: string; kind?: "uncertain" | "limit" };
 
 export async function startResearchAction(
   campaignId: string,
 ): Promise<StartResearchResult> {
+  let dispatch: [string, string, string] | undefined;
   let stage = "authentication";
   try {
     const parsedId = campaignIdSchema.safeParse(campaignId);
@@ -36,6 +39,24 @@ export async function startResearchAction(
     stage = "workspace";
     const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
 
+    stage = "campaign";
+    const campaign = await getCampaignById(workspace.id, parsedId.data);
+    if (!campaign) {
+      return { ok: false, error: "Campaign not found." };
+    }
+
+    stage = "leads";
+    const pendingLeads = await getPendingKeptLeadsForCampaign(
+      workspace.id,
+      campaign.id,
+    );
+    if (campaign.status !== "researching" && pendingLeads.length === 0) {
+      // Background workers may have finished since the page was rendered.
+      revalidatePath(`/campaigns/${campaign.id}`);
+      revalidatePath("/dashboard");
+      return { ok: true, queuedCount: 0 };
+    }
+
     stage = "quota";
     const quota = await getWorkspaceQuotaSnapshot(workspace.id);
     if (quota.planStatus === "paused" || quota.planStatus === "canceled") {
@@ -48,14 +69,9 @@ export async function startResearchAction(
     if (quota.approvedCount >= quota.monthlyQuota) {
       return {
         ok: false,
+        kind: "limit",
         error: `Approval limit reached (${quota.approvedCount} / ${quota.monthlyQuota} approved leads). Check Settings → Billing for renewal or upgrade options.`,
       };
-    }
-
-    stage = "campaign";
-    const campaign = await getCampaignById(workspace.id, parsedId.data);
-    if (!campaign) {
-      return { ok: false, error: "Campaign not found." };
     }
 
     if (
@@ -67,6 +83,7 @@ export async function startResearchAction(
         ok: false,
         error:
           "Workspace research spending safeguard reached. Contact support for review.",
+        kind: "limit",
       };
     const secret = process.env.TRIGGER_SECRET_KEY;
     if (
@@ -82,28 +99,23 @@ export async function startResearchAction(
           "Research queue configuration error. Check the Trigger.dev secret key for this environment.",
       };
     }
-    stage = "leads";
-    const pendingLeads = await getPendingKeptLeadsForCampaign(
-      workspace.id,
-      campaign.id,
-    );
-    if (pendingLeads.length === 0) {
-      return {
-        ok: false,
-        error: "No pending or failed kept leads remain to research.",
-      };
+    const run = crypto.randomUUID();
+    dispatch = [workspace.id, campaign.id, run];
+    const queuedCount = await beginResearch(...dispatch);
+    if (!queuedCount) {
+      revalidatePath("/campaigns/" + campaign.id);
+      return { ok: true, queuedCount: 0 };
     }
-
     stage = "trigger";
     await tasks.trigger<typeof startCampaignResearch>(
       "start-campaign-research",
       {
         workspaceId: workspace.id,
         campaignId: campaign.id,
-        run: crypto.randomUUID(),
+        run,
       },
       {
-        idempotencyKey: "research-" + workspace.id + "-" + campaign.id,
+        idempotencyKey: "research-" + run,
         idempotencyKeyTTL: "30s",
       },
     );
@@ -115,13 +127,20 @@ export async function startResearchAction(
       console.warn("research.refresh_failed");
     }
 
-    return { ok: true, queuedCount: pendingLeads.length };
+    return { ok: true, queuedCount };
   } catch (error) {
     if (error instanceof WorkspaceAuthError) {
       return { ok: false, error: error.message };
     }
     const status =
       error instanceof Error && "status" in error ? error.status : null;
+    const rejected =
+      typeof status === "number" &&
+      [400, 401, 403, 404, 422, 429].includes(status);
+    if (stage === "trigger" && dispatch && rejected)
+      await abandonQueued(...dispatch).catch(() => {});
+    if (stage === "trigger" && !rejected)
+      return { ok: false, kind: "uncertain", error: dispatchFailure(error) };
     console.warn("research.dispatch_failed", {
       stage,
       status:

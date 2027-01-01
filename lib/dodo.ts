@@ -34,11 +34,14 @@ export function getDodoClient(): DodoPayments {
   });
 }
 
-export async function validateProduct(id: string) {
+export async function validateProduct(
+  id: string,
+  tier: "starter" | "pro" = "pro",
+) {
   const { price } = await getDodoClient().products.retrieve(id);
   if (
     price.type !== "recurring_price" ||
-    price.price !== PLAN_MONTHLY_PRICE_CENTS ||
+    price.price !== (tier === "starter" ? 4900 : PLAN_MONTHLY_PRICE_CENTS) ||
     price.currency !== "USD" ||
     price.payment_frequency_interval !== "Month" ||
     price.payment_frequency_count !== 1 ||

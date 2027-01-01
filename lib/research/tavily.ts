@@ -47,9 +47,9 @@ export async function searchLeadContext(
   }
 
   const queryParts = [
-    `"${target}"`,
-    domain && domain !== company ? `site:${domain} OR "${domain}"` : "",
-    "hiring OR launch OR changelog OR news OR case study",
+    company || domain,
+    domain && domain !== company.toLowerCase() ? domain : "",
+    "launch OR announcement OR changelog OR hiring OR news",
   ].filter(Boolean);
 
   const response = await fetch("https://api.tavily.com/search", {
@@ -62,7 +62,7 @@ export async function searchLeadContext(
       api_key: apiKey,
       query: queryParts.join(" ").slice(0, 350),
       search_depth: "basic",
-      max_results: 3,
+      max_results: 5,
     }),
     signal: AbortSignal.timeout(TAVILY_TIMEOUT_MS),
   });
@@ -82,12 +82,12 @@ export async function searchLeadContext(
     results.push({
       url,
       title: item.title?.trim() || url,
-      snippet: content.slice(0, 600),
+      snippet: content.slice(0, 800),
     });
   }
 
   return {
-    results: results.slice(0, 3),
+    results: results.slice(0, 5),
     estimatedCostCents: TAVILY_BASIC_COST_CENTS,
   };
 }

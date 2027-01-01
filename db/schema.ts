@@ -52,6 +52,8 @@ export const workspaces = pgTable("workspaces", {
   id: uuid("id").defaultRandom().primaryKey(),
   clerkOrgId: text("clerk_org_id").notNull().unique(),
   planStatus: planStatusEnum("plan_status").notNull().default("trial"),
+  tier: text("tier").notNull().default("pro"),
+  checkoutTier: text("checkout_tier"),
   monthlyQuota: integer("monthly_quota").notNull().default(50),
   dodoCustomerId: text("dodo_customer_id"),
   dodoSubscriptionId: text("dodo_subscription_id").unique(),
@@ -85,6 +87,8 @@ export const campaigns = pgTable(
     icp: text("icp").notNull(),
     toneNotes: text("tone_notes"),
     status: campaignStatusEnum("status").notNull().default("draft"),
+    dispatchId: text("dispatch_id"),
+    heartbeat: timestamp("heartbeat", { withTimezone: true }),
     smartleadCampaignId: text("smartlead_campaign_id"),
     totalRows: integer("total_rows").notNull().default(0),
     keptRows: integer("kept_rows").notNull().default(0),
@@ -236,3 +240,58 @@ export const billingEvents = pgTable("billing_events", {
     .defaultNow()
     .notNull(),
 });
+
+const mailboxOwner = () => ({
+  workspaceId: uuid("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "restrict" }),
+  userId: text("user_id").notNull(),
+  provider: text("provider").notNull(),
+});
+export const mailboxStates = pgTable("mailbox_states", {
+  ...mailboxOwner(),
+  state: text("state").primaryKey(),
+  verifier: text("verifier").notNull(),
+  expires: timestamp("expires", { withTimezone: true }).notNull(),
+});
+export const mailboxes = pgTable(
+  "mailboxes",
+  {
+    ...mailboxOwner(),
+    id: uuid("id").defaultRandom().primaryKey(),
+    identity: text("identity").notNull(),
+    credentials: text("credentials").notNull(),
+    refreshUntil: timestamp("refresh_until", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("one_mailbox").on(t.workspaceId, t.userId, t.provider)],
+);
+export const mailboxWrites = pgTable(
+  "mailbox_writes",
+  {
+    ...mailboxOwner(),
+    id: uuid("id").defaultRandom().primaryKey(),
+    mailbox: uuid("mailbox").notNull(),
+    identity: text("identity").notNull(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "restrict" }),
+    touch: integer("touch").notNull(),
+    version: text("version").notNull(),
+    subject: text("subject").notNull(),
+    status: text("status").notNull().default("queued"),
+    remoteId: text("remote_id"),
+    changed: timestamp("changed", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex("unique_mailbox_write").on(
+      t.workspaceId,
+      t.provider,
+      t.identity,
+      t.leadId,
+      t.touch,
+      t.version,
+    ),
+  ],
+);

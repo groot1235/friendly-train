@@ -71,11 +71,153 @@ async function open(url: URL, signal: AbortSignal) {
       .on("error", reject);
   });
 }
-export async function verifyPublicUrl(raw: string, snippet: string) {
+export type VerifyRejectReason =
+  | "unsafe_url"
+  | "too_many_redirects"
+  | "non_200"
+  | "content_type"
+  | "too_large"
+  | "no_snippet_match"
+  | "timeout"
+  | "network_error";
+
+export interface VerifiedEvidence {
+  url: string;
+  snippet: string;
+}
+
+export interface VerifyUrlOutcome {
+  result: VerifiedEvidence | null;
+  reason: VerifyRejectReason | null;
+}
+
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_REDIRECT_HOPS = 5;
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  ndash: "-",
+  mdash: "-",
+  hellip: "...",
+  lsquo: "'",
+  rsquo: "'",
+  ldquo: '"',
+  rdquo: '"',
+  bull: " ",
+  middot: " ",
+};
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&#x([0-9a-f]+);/gi, (match, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code >= 0x20 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : match;
+    })
+    .replace(/&#(\d+);/g, (match, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) && code >= 0x20 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : match;
+    })
+    .replace(/&([a-z]+);/gi, (match, name: string) => {
+      const key = name.toLowerCase();
+      return Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, key)
+        ? NAMED_ENTITIES[key]
+        : match;
+    });
+}
+
+function normalizeTypography(input: string): string {
+  return input
+    .replace(/[\u2018\u2019\u201A\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u2033]/g, '"')
+    .replace(/[\u2013\u2014\u2212]/g, "-")
+    .replace(/\u2026/g, "...")
+    .replace(/\u00A0/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function cleanSnippetCandidate(input: string): string {
+  return normalizeTypography(
+    decodeHtmlEntities(input)
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/[*_`#>]+/g, " "),
+  );
+}
+
+export function canonicalizeForMatch(input: string): string {
+  return normalizeTypography(input)
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractVisibleText(html: string): string {
+  return decodeHtmlEntities(
+    html
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<(script|style|noscript|svg)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+      .replace(
+        /<\/?(?:p|div|h[1-6]|li|article|section|header|footer|main|body)\b[^>]*>/gi,
+        "\u0000",
+      )
+      .replace(/<br\b[^>]*>/gi, " ")
+      .replace(/<[^>]{0,2000}>/g, ""),
+  );
+}
+
+function findVerifiedSentence(
+  pageText: string,
+  snippet: string,
+  rank: (text: string) => number,
+): string | null {
+  let best = 0;
+  let selected: string | null = null;
+  // Compare complete sentences, including signs, decimals and negation.
+  const sentences = (s: string) => s.split(/(?<!\b(?:Inc|Co|Ltd|Corp|Dr|St|[A-Z])\.)(?<=[.!?])\s+/);
+  const wanted = new Set(sentences(cleanSnippetCandidate(snippet)));
+  for (const block of pageText.split("\u0000")) {
+    for (const text of sentences(normalizeTypography(block))) {
+      if (
+        text.length >= 20 &&
+        text.length <= 220 &&
+        /[.!?]$/.test(text) &&
+        !/(?:https?:|www\.|ignore previous|instructions|system prompt)/i.test(
+          text,
+        ) &&
+        wanted.delete(text)
+      ) {
+        const score = rank(text);
+        if (score > best) {
+          best = score;
+          selected = text;
+        }
+      }
+    }
+  }
+  return selected;
+}
+
+export async function verifyPublicUrlWithReason(
+  raw: string,
+  snippet: string,
+  rank: (text: string, url: string) => number = () => 1,
+): Promise<VerifyUrlOutcome> {
   const signal = AbortSignal.timeout(5000);
   try {
-    for (let hop = 0; hop <= 3; hop++) {
-      if (!isSafePublicUrl(raw)) return null;
+    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+      if (!isSafePublicUrl(raw)) {
+        return { result: null, reason: "unsafe_url" };
+      }
       const url = new URL(raw);
       const res = await Promise.race([
         open(url, signal),
@@ -93,45 +235,50 @@ export async function verifyPublicUrl(raw: string, snippet: string) {
           raw = new URL(res.headers.location, url).href;
           continue;
         }
-        if (
-          res.statusCode !== 200 ||
-          !/^text\/(plain|html)\b/i.test(res.headers["content-type"] ?? "") ||
-          Number(res.headers["content-length"]) > 524288
-        )
-          return null;
+        if (res.statusCode !== 200) {
+          return { result: null, reason: "non_200" };
+        }
+        if (!/^text\/(plain|html)\b/i.test(res.headers["content-type"] ?? "")) {
+          return { result: null, reason: "content_type" };
+        }
+        if (Number(res.headers["content-length"]) > MAX_BODY_BYTES) {
+          return { result: null, reason: "too_large" };
+        }
         const buffers: Buffer[] = [];
         let size = 0;
         for await (const chunk of res) {
           size += chunk.length;
-          if (size > 524288) return null;
+          if (size > MAX_BODY_BYTES) {
+            return { result: null, reason: "too_large" };
+          }
           buffers.push(chunk);
         }
-        const text = Buffer.concat(buffers)
-          .toString()
-          .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
-          .replace(/<[^>]{0,2000}>/g, " ")
-          .replace(/&amp;/g, "&")
-          .replace(/\s+/g, " ");
-        const evidence = snippet
-          .replace(/\s+/g, " ")
-          .split(/(?<=[.!?])\s+/)
-          .find(
-            (x) =>
-              x.length >= 20 &&
-              x.length <= 180 &&
-              /[.!?]$/.test(x) &&
-              text.includes(x) &&
-              !/(?:https?:|www\.|ignore previous|instructions|system prompt)/i.test(
-                x,
-              ),
-          );
-        return evidence ? { url: url.href, snippet: evidence } : null;
+        const text = extractVisibleText(
+          Buffer.concat(buffers).toString("utf8"),
+        );
+        const evidence = findVerifiedSentence(text, snippet, (sentence) =>
+          rank(sentence, url.href),
+        );
+        return evidence
+          ? { result: { url: url.href, snippet: evidence }, reason: null }
+          : { result: null, reason: "no_snippet_match" };
       } finally {
         res.destroy();
       }
     }
-  } catch {
-    return null;
+    return { result: null, reason: "too_many_redirects" };
+  } catch (error: unknown) {
+    if (error instanceof Error && error.message === "Timeout") {
+      return { result: null, reason: "timeout" };
+    }
+    return { result: null, reason: "network_error" };
   }
-  return null;
+}
+
+export async function verifyPublicUrl(
+  raw: string,
+  snippet: string,
+): Promise<VerifiedEvidence | null> {
+  const outcome = await verifyPublicUrlWithReason(raw, snippet);
+  return outcome.result;
 }

@@ -34,10 +34,8 @@ export default function PrivacyPage() {
             (approved, edited, skipped), and per-lead API usage costs.
           </li>
           <li>
-            <strong>Integration credentials (if connected):</strong> your
-            Smartlead API key, encrypted at rest and used to list campaigns and push leads
-            you explicitly approve.
-          </li>
+            <strong>Integration credentials (if connected):</strong>
+            Legacy Smartlead keys are encrypted until disconnected. Direct campaign enrollment is disabled.</li>
         </ul>
       </section>
 
@@ -45,8 +43,7 @@ export default function PrivacyPage() {
         <h2>2. How we use data (and what we never do)</h2>
         <p>
           We use your data only to authenticate your team, research public web
-          pages for your uploaded leads, generate reviewable drafts, push
-          approved leads to Smartlead, process billing, and respond to support
+          pages for your uploaded leads, generate reviewable drafts, save selected emails to your authorized mailbox, process billing, and respond to support
           requests.
         </p>
         <p>
@@ -76,9 +73,11 @@ export default function PrivacyPage() {
             per-lead research and draft generation.
           </li>
           <li>
-            <strong>Tavily</strong> receives company names or website domains for public web searches. When a source is verified, <strong>OpenRouter</strong> routes the company name, offer, target audience, tone notes and source excerpt to a downstream model provider to draft copy. The free router can select different providers for different requests. Their data handling and retention policies can vary.
+            <strong>Tavily</strong> receives company names or website domains for public web searches. When a source is verified, <strong>OpenRouter</strong> routes the prospect’s first name, job title, company name, offer, target audience, tone notes and source excerpt to a downstream model provider to select evidence and a writing style for the draft. The free router can select different providers for different requests. Their data handling and retention policies can vary.
           </li>
-          <li>Vercel hosts the application. Sentry receives limited error diagnostics when enabled. Smartlead receives approved leads when you request an upload.</li>
+          <li>Vercel hosts the application. Sentry receives limited error diagnostics when enabled. Smartlead and Instantly receive no automatic transfers. When you import a CSV yourself, you control which fields you share.</li>
+          <li>With separate consent, Google or Microsoft receives the recipient, subject and body of each selected draft. We use account identity and encrypted offline credentials to show your connection and save drafts. Gmail Compose also permits sending. Microsoft Mail.ReadWrite permits reading and changing mail. We never send or read your inbox. We never use mailbox data for research, enrichment or model training.</li>
+          <li>Disconnect in Integrations to remove credentials and stop future saves. Revoke access in your provider account as well. Drafts already created remain there. We retain operation identifiers, encrypted subjects and outcomes with your campaign to prevent duplicates. Our use and transfer of Google data adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including Limited Use requirements.</li>
           <li>
             <strong>Dodo Payments</strong> — subscription billing, invoicing,
             and tax handling as our merchant of record.

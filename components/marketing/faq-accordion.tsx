@@ -12,13 +12,13 @@ const faqs = [
     value: "free-trial",
     question: "Can I try Unscrib with my own list?",
     answer:
-      "Each workspace gets 50 lifetime free approvals. Upload a CSV, review drafts alongside their sources and download your results. You only need a Smartlead account if you want to push approved leads directly.",
+      "Each workspace gets 50 lifetime free approvals. Upload a CSV, review drafts alongside their sources and download your results. Copy an approved email to your existing mailbox and send it yourself. No Smartlead subscription is required.",
   },
   {
     value: "auto-send",
     question: "Does Unscrib send emails automatically?",
     answer:
-      "Unscrib does not send email. You can upload approved rows to a paused or draft Smartlead campaign. Your CSV export includes all rows and their review status.",
+      "Unscrib does not send email. Follow-ups are manual. Your CSV export includes all rows and their review status.",
   },
   {
     value: "no-source",
@@ -30,7 +30,7 @@ const faqs = [
     value: "rejected-quota",
     question: "How do paid approvals work?",
     answer:
-      "For $149/month per workspace, up to 3 teammates share 1,000 approved leads per billing cycle. Rejected and skipped drafts do not consume approvals. Reversing an approval does not refund a credit.",
+      "Rejected and skipped drafts do not consume approvals. Reversing an approval does not refund a credit.",
   },
   {
     value: "cancel-data",
@@ -40,7 +40,7 @@ const faqs = [
   },
 ];
 
-export function FaqAccordion() {
+export function FaqAccordion({pricing}:{pricing:string}) {
   return (
     <Accordion defaultValue={["free-trial"]}>
       {faqs.map((item) => (
@@ -49,7 +49,7 @@ export function FaqAccordion() {
             {item.question}
           </AccordionTrigger>
           <AccordionContent className="pb-5 text-sm leading-relaxed text-muted-foreground">
-            {item.answer}
+            {item.value==="rejected-quota"&&pricing+" "}{item.answer}
           </AccordionContent>
         </AccordionItem>
       ))}

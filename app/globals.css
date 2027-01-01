@@ -181,3 +181,5 @@
 .workspace-content table :is(td, th):not(:last-child) {
   border-right: 1px solid var(--border);
 }
+
+html:not([data-shell="light"]) .shell-fallback { --background:#171717; --muted:#262626; --border:#303030; background:var(--background) }

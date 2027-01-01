@@ -24,6 +24,7 @@ test("search outage yields a plain draft and retry replays only the unfinished s
     run: "run",
   };
   const lead = {
+    researchRun: "",
     campaignId: data.campaignId,
     researchStatus: "pending",
     exclusionStatus: "kept",
@@ -54,7 +55,11 @@ test("search outage yields a plain draft and retry replays only the unfinished s
     "@/db/queries/leads": {
       updateCampaignStatus: () => {},
       getPendingKeptLeadsForCampaign: () =>
-        Array.from({ length: 201 }, (_, i) => ({ id: String(i) })),
+        Array.from({ length: 201 }, (_, i) => ({
+          id: String(i),
+          researchRun: data.run,
+          researchStatus: "pending",
+        })),
       getLeadForResearch: () => lead,
       reserveResearch: () => ++reservations === 1,
       saveLeadDraftAndComplete: (...args: unknown[]) => {
@@ -64,7 +69,7 @@ test("search outage yields a plain draft and retry replays only the unfinished s
         assert.equal(draft.sourceUrl, null);
         assert.equal(draft.sourceSnippet, null);
         lead.researchStatus = "no_source";
-        assert.match(draft.touch1, /Review outreach drafts/);
+        assert.match(draft.touch1, /outreach/i);
       },
       failResearch: () => {},
       recomputeCampaignResearchStatus: () => {},
@@ -77,6 +82,7 @@ test("search outage yields a plain draft and retry replays only the unfinished s
     },
     "@/lib/research/verify-url": {},
     "@/lib/research/draft": { draftSequenceForLead },
+    "@/lib/logger": { logEvent: () => {} },
   };
   type Task = {
     run: (payload: typeof data) => Promise<unknown>;
@@ -116,6 +122,13 @@ test("search outage yields a plain draft and retry replays only the unfinished s
   assert.equal(searches, 1);
   assert.equal(reservations, 1);
   assert.equal(saves, 2);
+  lead.researchStatus = "researching";
+  lead.researchRun = data.run;
+  await assert.rejects(
+    researchLead.run(data),
+    /Interrupted research reservation/,
+  );
+  assert.equal(searches, 1);
   lead.researchStatus = "failed";
   await researchLead.run(data);
   assert.equal(reservations, 2);

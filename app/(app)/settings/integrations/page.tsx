@@ -5,26 +5,63 @@ import {
   getOrCreateWorkspaceByClerkOrgId,
   getWorkspaceSmartleadKeyStatus,
 } from "@/db/queries/workspaces";
-import { SmartleadSettings } from "@/components/integrations/smartlead-settings";
+import { boxes, binding } from "@/db/queries/mailbox";
+import { config, unpack } from "@/lib/mailbox";
+import { MailboxSettings } from "@/components/integrations/smartlead-settings";
 
-async function IntegrationsContent() {
-  const { orgId, admin } = await requireWorkspaceContext();
+async function IntegrationsContent({
+  query,
+}: {
+  query: Promise<{ mailbox?: string }>;
+}) {
+  const result = (await query).mailbox;
+  const { orgId, admin, userId } = await requireWorkspaceContext();
   const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
   const { connected } = await workspaceRead(
     getWorkspaceSmartleadKeyStatus(workspace.id),
   );
 
-  if (!admin)
-    return (
-      <p className="text-xs">
-        {connected ? "Smartlead key saved." : "Smartlead disconnected."} Ask a
-        workspace administrator to change this integration.
-      </p>
-    );
-  return <SmartleadSettings initialConnected={connected} />;
+  const accounts = await boxes(workspace.id, userId);
+  return (
+    <>
+      {result && (
+        <p role="status">
+          {result === "updated"
+            ? "Connection updated."
+            : result === "denied"
+              ? "Consent declined."
+              : "Could not authorize mailbox. Reconnect with the same account or disconnect first."}
+        </p>
+      )}
+      <MailboxSettings
+        connected={connected}
+        admin={admin}
+        accounts={(["gmail", "outlook"] as const).map((provider) => {
+          const account = accounts.find((b) => b.provider === provider);
+          let email = "";
+          if (account)
+            try {
+              email = unpack(
+                account.credentials,
+                binding(account) + account.identity,
+              ).email;
+            } catch {
+              email = "Credentials unavailable";
+            }
+          const enabled =
+            !!config(provider) && !!process.env.TRIGGER_SECRET_KEY;
+          return { provider, account: !!account, email, enabled };
+        })}
+      />
+    </>
+  );
 }
 
-export default function IntegrationsSettingsPage() {
+export default function IntegrationsSettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mailbox?: string }>;
+}) {
   return (
     <div className="space-y-4">
       <header className="-mx-4 flex min-h-[50px] items-center gap-2 border-b border-neutral-200 px-4 py-2 sm:-mx-5 sm:px-5">
@@ -34,14 +71,15 @@ export default function IntegrationsSettingsPage() {
       </header>
       <div className="mx-auto space-y-4 max-w-3xl pt-2 sm:pt-5">
         <p className="text-[13px] text-neutral-600">
-          Connect Smartlead to push approved leads to your campaigns.
+          Saving drafts requires separate permission, even if you sign in with
+          Google.
         </p>
         <Suspense
           fallback={
             <div className="h-64 animate-pulse rounded-xl border border-border bg-card" />
           }
         >
-          <IntegrationsContent />
+          <IntegrationsContent query={searchParams} />
         </Suspense>
       </div>
     </div>

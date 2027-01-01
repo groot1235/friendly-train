@@ -2,23 +2,34 @@
 
 import { OrganizationProfile, useOrganization } from "@clerk/nextjs";
 
-export function TeamProfile({ admin }: { admin: boolean }) {
+export function TeamProfile({
+  admin,
+  seats,
+}: {
+  admin: boolean;
+  seats: number;
+}) {
   const { organization } = useOrganization();
   const used = organization?.membersCount;
   return (
     <>
       <p className="text-sm text-muted-foreground" role="status">
-        {used == null ? "Up to 3 seats" : used + " of 3 seats used"} ·{" "}
-        {used != null && used >= 3
+        {used == null
+          ? "Seats · " + seats
+          : used + " of " + seats + " seats used"}{" "}
+        ·{" "}
+        {used != null && used >= seats
           ? "All seats are occupied."
           : "The workspace owner counts as a member."}
       </p>
-      {admin && organization && organization.maxAllowedMemberships !== 3 && (
-        <p className="text-sm text-destructive" role="alert">
-          The membership limit does not match your plan. Contact support before
-          inviting teammates.
-        </p>
-      )}
+      {admin &&
+        organization &&
+        organization.maxAllowedMemberships !== seats && (
+          <p className="text-sm text-destructive" role="alert">
+            The membership limit does not match your plan. Contact support
+            before inviting teammates.
+          </p>
+        )}
       <OrganizationProfile
         routing="hash"
         appearance={{

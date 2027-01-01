@@ -9,6 +9,7 @@ export async function listExportRowsForCampaign(
   return db
     .select({
       id: leads.id,
+      eligible:sql<boolean>`approved_destination(leads)`,
       raw: leads.rawRowJson,
       verified: drafts.sourceVerifiedAt,
       edited: drafts.editedAt,

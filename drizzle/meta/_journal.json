@@ -36,6 +36,13 @@
       "when": 1798725147542,
       "tag": "0004_free_openrouter_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798799309741,
+      "tag": "0005_dispatch_mailboxes_tiers",
+      "breakpoints": true
     }
   ]
 }

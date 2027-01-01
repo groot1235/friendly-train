@@ -1,3 +1,4 @@
+import {tiersEnabled,planSummary} from "@/lib/plans";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Check, Minus } from "lucide-react";
@@ -8,7 +9,7 @@ import { PricingCard } from "@/components/marketing/pricing-card";
 export const metadata: Metadata = {
   title: "Pricing — Unscrib",
   description:
-    "$149/month per workspace for 1,000 approved leads per billing cycle, up to 3 team seats, source-linked drafts, Smartlead push, and forever CSV export.",
+    planSummary(),
 };
 
 const included = [
@@ -16,9 +17,7 @@ const included = [
   "Web research with strict public source URL verification",
   "Plain relevance fallback when no verified source exists",
   "Split-pane review queue with J / E / K keyboard shortcuts",
-  "Up to 1,000 approved leads per billing cycle",
-  "Up to 3 team seats per workspace",
-  "Direct Smartlead API push for approved rows only",
+  "Four touches, approved copy and CSV export",
   "Research spending safeguards apply separately from approvals",
   "Full CSV export forever, even after pause or cancel",
 ];
@@ -42,17 +41,17 @@ export default function PricingPage() {
         <section className="border-b border-border bg-[#F7F8FA] py-14 sm:py-20">
           <div className="mx-auto max-w-4xl px-4 text-center sm:px-6 lg:px-8">
             <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-              $149/month per workspace
+              {planSummary()}
             </h1>
             <p className="mx-auto mt-3 max-w-2xl text-base leading-relaxed text-muted-foreground">
               Unscrib is built specifically for CSV → research → human review →
-              Smartlead. Start with 50 lifetime free approvals per workspace before entering a card.
+              manual export. Third-party services may charge separately. Start with 50 lifetime free approvals per workspace before entering a card.
             </p>
           </div>
         </section>
 
         <section className="mx-auto max-w-5xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
-          <PricingCard />
+          {tiersEnabled()?<div className="grid gap-4 md:grid-cols-2"><PricingCard starter/><PricingCard pro/></div>:<PricingCard />}
 
           <div className="mt-16 grid gap-6 md:grid-cols-2">
             <div className="rounded-xl border border-border bg-card p-6 sm:p-7">

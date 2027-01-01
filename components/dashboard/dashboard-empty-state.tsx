@@ -59,8 +59,8 @@ export function DashboardEmptyState({
         Create your first campaign
       </h2>
       <p className="mt-1 max-w-sm text-[12.5px] leading-relaxed text-muted-foreground">
-        Import leads from a CSV, check the sources behind each draft, and push
-        approved emails to Smartlead.
+        Import leads from a CSV, check the sources behind each draft, and copy
+        approved emails into your own mailbox.
       </p>
 
       <div

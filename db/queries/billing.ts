@@ -2,10 +2,14 @@ import { db } from "@/db";
 import { workspaces } from "@/db/schema";
 import { and, eq, isNull, inArray, sql } from "drizzle-orm";
 
-export async function reserveCheckout(workspaceId: string, token: string) {
+export async function reserveCheckout(
+  workspaceId: string,
+  token: string,
+  tier: "starter" | "pro" = "pro",
+) {
   const [reserved] = await db
     .update(workspaces)
-    .set({ checkoutToken: token })
+    .set({ checkoutToken: token, checkoutTier: tier })
     .where(
       and(
         eq(workspaces.id, workspaceId),
@@ -47,10 +51,11 @@ export async function applyBilling(
     start: string | null;
     end: string | null;
     scheduled: boolean;
+    tier: "starter" | "pro";
   },
 ) {
   const { rows } = await db.execute(
-    sql`select apply_billing(${workspaceId},${revision},${delivery},${input.subscription},${input.customer},${input.token},${input.state},${input.start},${input.end},${input.scheduled}) ok`,
+    sql`select apply_tier_billing(${workspaceId},${revision},${delivery},${input.subscription},${input.customer},${input.token},${input.state},${input.start},${input.end},${input.scheduled},${input.tier}) ok`,
   );
   if (!rows[0]?.ok)
     throw new Error("Billing state changed. Retry synchronization.");

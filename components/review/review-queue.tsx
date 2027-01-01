@@ -304,7 +304,7 @@ export function ReviewQueue({
     setLeads((prev) =>
       prev.map((item) =>
         item.id === activeLead.id
-          ? { ...item, editedAt: result.editedAt }
+          ? { ...item, editedAt: result.editedAt, reviewStatus:item.reviewStatus==="approved"?"needs_review" as const:item.reviewStatus }
           : item,
       ),
     );

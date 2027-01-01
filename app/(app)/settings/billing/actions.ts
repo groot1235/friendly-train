@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { reserveCheckout, saveCheckout } from "@/db/queries/billing";
 import { refreshBilling } from "@/lib/billing-sync";
-import { billingOperation } from "@/lib/validators/billing";
+import { checkoutProduct } from "@/lib/plans";
+import { enforceSeats } from "@/lib/seats";
+import { tierSchema, billingOperation } from "@/lib/validators/billing";
 import { currentUser } from "@clerk/nextjs/server";
 import { requireWorkspaceContext, WorkspaceAuthError } from "@/lib/auth";
 import {
@@ -19,16 +21,13 @@ import {
 } from "@/lib/dodo";
 
 export type StartCheckoutResult =
-  | { ok: true; checkoutUrl: string }
-  | { ok: false; error: string };
+  { ok: true; checkoutUrl: string } | { ok: false; error: string };
 
 export type CancelSubscriptionResult =
-  | { ok: true; cancelAtPeriodEnd: true }
-  | { ok: false; error: string };
+  { ok: true; cancelAtPeriodEnd: true } | { ok: false; error: string };
 
 export type OpenPortalResult =
-  | { ok: true; portalUrl: string }
-  | { ok: false; error: string };
+  { ok: true; portalUrl: string } | { ok: false; error: string };
 
 function getAppBaseUrl(): string {
   const url = new URL(
@@ -42,13 +41,16 @@ function getAppBaseUrl(): string {
   return url.origin;
 }
 
-export async function startCheckoutAction(): Promise<StartCheckoutResult> {
+export async function startCheckoutAction(
+  input: unknown = "pro",
+): Promise<StartCheckoutResult> {
   try {
     const { orgId } = await requireWorkspaceContext({
       redirectOnMissing: false,
       adminOnly: true,
     });
-    const productId = process.env.DODO_PAYMENTS_PRODUCT_ID?.trim();
+    const tier = tierSchema.parse(input);
+    const productId = checkoutProduct(tier);
     if (
       !productId ||
       (!process.env.DODO_PAYMENTS_WEBHOOK_SECRET &&
@@ -61,6 +63,19 @@ export async function startCheckoutAction(): Promise<StartCheckoutResult> {
     }
 
     const workspace = await getOrCreateWorkspaceByClerkOrgId(orgId);
+    if (workspace.checkoutToken && (workspace.checkoutTier ?? "pro") !== tier)
+      return {
+        ok: false,
+        error: "Another plan checkout is pending. Contact support.",
+      };
+    try {
+      await enforceSeats(orgId, tier);
+    } catch {
+      return {
+        ok: false,
+        error: "Check seat usage and pending invitations before checkout.",
+      };
+    }
     if (workspace.checkoutUrl)
       return { ok: true, checkoutUrl: workspace.checkoutUrl };
     if (
@@ -78,9 +93,9 @@ export async function startCheckoutAction(): Promise<StartCheckoutResult> {
       user?.emailAddresses[0]?.emailAddress;
 
     const returnUrl = `${getAppBaseUrl()}/settings/billing?checkout=success`;
-    await validateProduct(productId);
+    await validateProduct(productId, tier);
     const checkoutToken = crypto.randomUUID();
-    if (!(await reserveCheckout(workspace.id, checkoutToken)))
+    if (!(await reserveCheckout(workspace.id, checkoutToken, tier)))
       return { ok: false, error: "Checkout already started. Refresh billing." };
     const { checkoutUrl } = await createSubscriptionCheckout({
       checkoutToken,

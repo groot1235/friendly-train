@@ -1,3 +1,14 @@
+import * as mail from "@/db/queries/mailbox";
+import { saveOperation } from "@/lib/mailbox-worker";
+import { renderSequence } from "@/lib/research/draft";
+import {
+  getCampaignResearchSummary,
+  beginResearch,
+  reserveResearch,
+  saveLeadDraftAndComplete,
+  recomputeCampaignResearchStatus,
+  getPendingKeptLeadsForCampaign,
+} from "@/db/queries/leads";
 import { createHmac, randomBytes } from "node:crypto";
 import { POST } from "@/app/api/webhooks/dodo/route";
 import { reserveCheckout } from "@/db/queries/billing";
@@ -451,6 +462,12 @@ test("isolated Postgres migrations and workspace invariants", async (t) => {
           .claim,
         "Evidence",
       );
+      assert.equal(
+        (await query("select review_status from leads where id=$1", [x.id]))[0]
+          .review_status,
+        "needs_review",
+      );
+      await bulkApproveLeads(other, campaign.id, [x.id]);
       assert.equal((await getWorkspaceQuotaSnapshot(other)).approvedCount, 1);
       assert.equal(
         (await getCampaignExportSummary(other, campaign.id))
@@ -506,11 +523,296 @@ test("isolated Postgres migrations and workspace invariants", async (t) => {
         )[0].ok,
         false,
       );
+      const stats = await getCampaignResearchSummary(other, campaign.id);
+      assert.equal(stats.blocked, 1);
+      assert.equal(stats.retryableCount, stats.failed + stats.pending - 1);
+      assert.equal(
+        (await getPendingKeptLeadsForCampaign(other, campaign.id)).some(
+          (row) => row.id === y.id,
+        ),
+        false,
+      );
+      assert.deepEqual(
+        await getPendingKeptLeadsForCampaign(w, campaign.id),
+        [],
+      );
+      await query(
+        "update leads set research_status='failed',api_cost_cents=2, research_stage='draft' where id=$1",
+        [y.id],
+      );
+      assert.equal(
+        (await getPendingKeptLeadsForCampaign(other, campaign.id)).some(
+          (row) => row.id === y.id,
+        ),
+        true,
+      );
       for (const status of ["paused", "canceled"]) {
-        await query("update workspaces set plan_status=$1 where id=$2", [status, other]);
-        assert.equal((await listExportRowsForCampaign(other, campaign.id)).length, 3);
-        assert.equal((await listExportRowsForCampaign(w, campaign.id)).length, 0);
+        await query("update workspaces set plan_status=$1 where id=$2", [
+          status,
+          other,
+        ]);
+        assert.equal(
+          (await listExportRowsForCampaign(other, campaign.id)).length,
+          3,
+        );
+        assert.equal(
+          (await listExportRowsForCampaign(w, campaign.id)).length,
+          0,
+        );
       }
+    },
+  );
+  await t.test(
+    "Starter binding rejects product mismatch, idempotent delivery preserves usage",
+    async () => {
+      const [{ id }] = await query(
+        "insert into workspaces(clerk_org_id) values('starter-billing') returning id",
+      );
+      const nonce = crypto.randomUUID();
+      assert.equal(await reserveCheckout(id, nonce, "starter"), true);
+      const apply = async (tier: string) =>
+        (
+          await query(
+            "select apply_tier_billing($1,0,'starter-invoice','sub-starter','cust',$2,'active',$3,$4,false,$5) ok",
+            [id, nonce, start, end, tier],
+          )
+        )[0].ok;
+      assert.equal(await apply("pro"), false);
+      assert.equal(await apply("unknown"), false);
+      assert.equal(await apply("starter"), true);
+      assert.equal(await apply("starter"), true);
+      const snapshot = await getWorkspaceQuotaSnapshot(id);
+      assert.equal(snapshot.monthlyQuota, 250);
+      assert.equal(
+        (
+          await query("select billing_revision from workspaces where id=$1", [
+            id,
+          ])
+        )[0].billing_revision,
+        1,
+      );
+    },
+  );
+  await t.test(
+    "both tiers serialize competing approvals at the last seat of quota",
+    async () => {
+      for (const capacity of [250, 1000]) {
+        const [{ id: wid }] = await query(
+          "insert into workspaces(clerk_org_id,tier,plan_status,period_start,period_end) values($1,$1,'active',now()-interval '1 day',now()+interval '1 day') returning id",
+          [capacity === 250 ? "starter" : "pro"],
+        );
+        const [{ id: cid }] = await query(
+          "insert into campaigns(workspace_id,name,offer,icp) values($1,'test','offer','icp') returning id",
+          [wid],
+        );
+        const selected = (
+          await query(
+            "insert into leads(workspace_id,campaign_id,email,research_status) select $1,$2,n||'@example.org','no_source' from generate_series(1,$3::int)n returning id",
+            [wid, cid, capacity + 1],
+          )
+        ).map((x) => x.id);
+        await query(
+          "insert into drafts(workspace_id,lead_id) select workspace_id,id from leads where workspace_id=$1",
+          [wid],
+        );
+        const use = async (client: typeof a, leads: string[]) =>
+          (
+            await client.query("select approve_leads($1,$2,$3) problem", [
+              wid,
+              cid,
+              leads,
+            ])
+          ).rows[0].problem;
+        assert.equal(await use(a, selected.slice(0, capacity - 1)), null);
+        const results = await Promise.all([
+          use(a, [selected[capacity - 1]]),
+          use(b, [selected[capacity]]),
+        ]);
+        assert.equal(results.filter((x) => x === null).length, 1);
+        assert.equal((await getWorkspaceQuotaSnapshot(wid)).remainingQuota, 0);
+      }
+    },
+  );
+  await t.test(
+    "CSV to reserved research, review, Gmail and Outlook without a sender service",
+    async (t) => {
+      const [{ id: wid }] = await query(
+        "insert into workspaces(clerk_org_id) values('mail') returning id",
+      );
+      const csv = classifyCsvLeads(
+        [{ email: "fiction@example.org" }],
+        { email: "email" },
+        new Set(),
+        { emails: new Set(), domains: new Set() },
+      );
+      const campaign = await createCampaignWithLeads(wid, {
+        ...csv,
+        context: {
+          name: "Example",
+          offer: "We recruit nurses.",
+          icp: "Hospitals",
+        },
+      });
+      const cid = campaign.id;
+      const [lead] = await listExportRowsForCampaign(wid, cid);
+      assert.equal(await beginResearch(wid, cid, "first"), 1);
+      assert.equal(await beginResearch(wid, cid, "double"), 0);
+      await query(
+        "update campaigns set heartbeat=now()-interval '15 minutes' where id=$1",
+        [cid],
+      );
+      assert.equal(await beginResearch(wid, cid, "resume"), 1);
+      assert.equal(
+        await reserveResearch(wid, cid, lead.id, "first", "search"),
+        false,
+      );
+      assert.equal(
+        await reserveResearch(wid, cid, lead.id, "resume", "search"),
+        true,
+      );
+      assert.equal(
+        await reserveResearch(wid, cid, lead.id, "resume", "search"),
+        false,
+      );
+      const draft = renderSequence(
+        { ...campaign, lead, verifiedSource: null },
+        null,
+      );
+      await saveLeadDraftAndComplete(wid, cid, lead.id, "resume", draft);
+      await recomputeCampaignResearchStatus(wid, cid, "resume");
+      assert.equal((await getCampaignById(wid, cid))?.status, "ready");
+      assert.equal(await beginResearch(wid, cid, "replay"), 0);
+      assert.deepEqual(await mail.preview(wid, cid, 1, "u", null), []);
+      await bulkApproveLeads(wid, cid, [lead.id]);
+      process.env.MAILBOX_ENCRYPTION_KEY = randomBytes(32).toString("hex");
+      process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
+      const urls: string[] = [];
+      let response = 200,
+        rotations = 0;
+      t.mock.method(globalThis, "fetch", async (url: string) => {
+        if (url.endsWith("/token")) {
+          rotations++;
+          return Response.json({
+            access_token: "rotated",
+            refresh_token: "next",
+            expires_in: 3600,
+          });
+        }
+        urls.push(url);
+        return Response.json({ id: "mock" }, { status: response });
+      });
+      for (const provider of ["gmail", "outlook"] as const) {
+        const k = provider.toUpperCase();
+        for (const [suffix, value] of Object.entries({
+          DRAFTS: "true",
+          CLIENT_ID: "fixture",
+          CLIENT_SECRET: "private",
+          CALLBACK: "http://localhost:3000/api/mailbox/" + provider,
+        }))
+          process.env[k + "_" + suffix] = value;
+        const owner = { workspaceId: wid, userId: "u", provider };
+        const expired = await mail.startConsent(owner);
+        await query(
+          "update mailbox_states set expires=now()-interval '1 minute' where workspace_id=$1",
+          [wid],
+        );
+        await assert.rejects(mail.consume(owner, expired.state));
+        const { state, verifier } = await mail.startConsent(owner);
+        await assert.rejects(mail.consume({ ...owner, userId: "v" }, state));
+        await assert.rejects(mail.consume({ ...owner, workspaceId: w }, state));
+        assert.equal(await mail.consume(owner, state), verifier);
+        await assert.rejects(mail.consume(owner, state));
+        const credentials = {
+          access: "old",
+          refresh: "fixture",
+          expires: 0,
+          email: "owner@example.org",
+        };
+        await mail.connect(owner, provider, credentials);
+        await assert.rejects(mail.connect(owner, "wrong", credentials));
+        const [box] = await mail.boxes(wid, "u");
+        const reserve = async (touch: number) => {
+          const [r] = await mail.preview(wid, cid, touch, "u", box.id);
+          return mail.reserveWrite(
+            box,
+            r.id,
+            touch,
+            r.version,
+            "Plain subject",
+          );
+        };
+        await query("update workspaces set plan_status='paused' where id=$1", [
+          wid,
+        ]);
+        assert.equal(await reserve(1), undefined);
+        assert.equal((await listExportRowsForCampaign(wid, cid)).length, 1);
+        await query("update workspaces set plan_status='trial' where id=$1", [
+          wid,
+        ]);
+        const op = (await reserve(1))!;
+        assert.ok(op);
+        assert.equal(await reserve(1), undefined);
+        response = 200;
+        const run = (id: string) => saveOperation(wid, id, async () => true);
+        await run(op);
+        await run(op);
+        assert.equal(
+          (await mail.preview(wid, cid, 1, "u", box.id))[0].status,
+          "saved",
+        );
+        assert.equal(await mail.access(box, provider), null);
+        response = 503;
+        await run((await reserve(2))!);
+        assert.equal(await reserve(2), undefined);
+        assert.equal(
+          (await mail.preview(wid, cid, 2, "u", box.id))[0].status,
+          "unconfirmed",
+        );
+        response = 429;
+        await run((await reserve(3))!);
+        assert.equal(await reserve(3), undefined);
+        await query(
+          "update mailbox_writes set changed=now()-interval '2 minutes' where workspace_id=$1 and touch=3",
+          [wid],
+        );
+        response = 401;
+        await run((await reserve(3))!);
+        assert.equal(
+          (await mail.preview(wid, cid, 3, "u", box.id))[0].status,
+          "revoked",
+        );
+        const changed = (await reserve(4))!;
+        await updateDraftTouches(wid, cid, lead.id, "u", {
+          ...draft,
+          touch4: draft.touch4 + provider,
+        });
+        await run(changed);
+        assert.equal((await mail.preview(wid, cid, 4, "u", box.id)).length, 0);
+        await bulkApproveLeads(wid, cid, [lead.id]);
+        await run(changed);
+        const last = (await reserve(4))!;
+        await query(
+          "insert into exclusions(workspace_id,type,value) values($1,'email','fiction@example.org')",
+          [wid],
+        );
+        await run(last);
+        assert.equal((await mail.preview(wid, cid, 1, "u", box.id)).length, 0);
+        await query("delete from exclusions where workspace_id=$1", [wid]);
+        const retry = (await reserve(4))!;
+        await mail.disconnect(owner);
+        await run(retry);
+        assert.equal((await mail.boxes(wid, "u")).length, 0);
+      }
+      assert.equal(rotations, 2);
+      assert.equal(urls.length, 8);
+      assert.deepEqual(
+        [...new Set(urls)],
+        [
+          "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+          "https://graph.microsoft.com/v1.0/me/messages",
+        ],
+      );
+      assert.equal((await getWorkspaceQuotaSnapshot(wid)).approvedCount, 1);
     },
   );
 });

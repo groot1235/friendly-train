@@ -1,3 +1,4 @@
+import {tiersEnabled} from "@/lib/plans";
 import { workspaceRead } from "@/db/queries/workspaces";
 import { Suspense } from "react";
 import { requireWorkspaceContext } from "@/lib/auth";
@@ -19,7 +20,7 @@ async function BillingContent({
 
   return (
     <BillingPanel
-      admin={admin}
+      tiers={tiersEnabled()} starter={workspace.tier==="starter"} admin={admin}
       providerState={workspace.billingState}
       label={snapshot.label}
       planStatus={snapshot.planStatus}

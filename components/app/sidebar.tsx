@@ -1,9 +1,10 @@
 "use client";
 
+import { Toaster } from "@/components/ui/toast";
 import * as React from "react";
 import { Suspense } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth, OrganizationSwitcher, UserButton } from "@clerk/nextjs";
 import {
   Menu,
@@ -513,7 +514,7 @@ function SidebarBody({
             >
               <LogoMark className="size-4 dark:[&_path]:fill-indigo-300" />
             </Link>
-            <div className="min-w-0 flex-1 overflow-hidden rounded-md focus-within:ring-2 focus-within:ring-blue-500">
+            <div className="min-w-0 flex-1 truncate rounded-md focus-within:ring-2 focus-within:ring-blue-500">
               {isClient ? (
                 <OrganizationSwitcher
                   hidePersonal={true}
@@ -723,7 +724,7 @@ function MainContentFrame({
 
 export function AppShell({
   expectedOrg,
-  initialDark = false,
+  initialDark = true,
   quota,
   fullBleed,
   children,
@@ -739,6 +740,17 @@ export function AppShell({
     getCollapsedSnapshot,
     getServerCollapsedSnapshot,
   );
+  const path = usePathname();
+  const router = useRouter();
+  React.useEffect(()=>{
+    if(path!=="/dashboard") return;
+    try {
+      if(sessionStorage.getItem("unscrib-refresh-dashboard")){
+        sessionStorage.removeItem("unscrib-refresh-dashboard");
+        router.refresh();
+      }
+    } catch { router.refresh(); }
+  },[path,router]);
   const [dark, setDark] = React.useState(initialDark);
   // Portaled menus, Clerk dialogs and the mobile drawer inherit from body.
   React.useLayoutEffect(() => {
@@ -753,6 +765,7 @@ export function AppShell({
       "unscrib-theme=" +
       (dark ? "light" : "dark") +
       "; Path=/; Max-Age=31536000; SameSite=Lax";
+    document.documentElement.dataset.shell=dark?"light":"dark";
     setDark(!dark);
   }
 
@@ -771,6 +784,7 @@ export function AppShell({
 
   return (
     <TooltipProvider delay={350}>
+<Toaster/>
       <div
         className={cn(
           "min-h-dvh bg-sidebar text-foreground lg:py-2 lg:pr-2 [--font-sans:var(--font-geist-sans)] [font-family:var(--font-geist-sans)]",
