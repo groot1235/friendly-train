@@ -21,7 +21,7 @@ const server = spawn(
       ...process.env,
       DATABASE_URL: "",
       DATABASE_URL_UNPOOLED: "",
-      INNGEST_EVENT_KEY: "",
+      TRIGGER_SECRET_KEY: "",
       OPENROUTER_API_KEY: "",
       TAVILY_API_KEY: "",
       DODO_PAYMENTS_API_KEY: "",

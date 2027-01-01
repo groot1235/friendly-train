@@ -11,7 +11,7 @@ We are building a human-in-the-loop cold-email review queue that sits between a 
 - **Framework:** Next.js (App Router), TypeScript (strict), Tailwind CSS, shadcn/ui
 - **Auth & Teams:** Clerk (`auth()` + Clerk Organizations, max 3 seats per $149/mo workspace)
 - **Database:** Neon Postgres + Drizzle ORM
-- **Background Jobs:** Inngest (lives in `/api/inngest`, durable `step.run()` per lead)
+- **Background Jobs:** Trigger.dev v4 (schema tasks, server-side dispatch)
 - **CSV:** `papaparse` (parse & export directly from Postgres; no S3/file storage in v1)
 - **Research & LLM:** Tavily or Exa for search + OpenRouter free routing (openrouter/free) for strict JSON drafts
 - **Sender Push:** Smartlead API (push only `approved` leads)
@@ -21,7 +21,7 @@ We are building a human-in-the-loop cold-email review queue that sits between a 
 ## Code Conventions
 - Keep all DB queries inside `db/queries/<entity>.ts` (never scatter raw Drizzle queries across UI components).
 - Keep all Drizzle table definitions inside `db/schema.ts`.
-- Keep all Inngest functions inside `inngest/functions/`.
+- Keep all Trigger.dev tasks inside `src/trigger/`.
 - Keep all Zod validation schemas inside `lib/validators/<entity>.ts`.
 - Keep shared UI primitives in `components/ui/` (shadcn/ui) and feature components in `components/<feature>/`.
 - Use Server Actions or Route Handlers under `app/api/` for mutations — validate every input with Zod and check Clerk `userId` + `orgId` before touching data.
@@ -46,8 +46,8 @@ We are building a human-in-the-loop cold-email review queue that sits between a 
 - Return typed `{ ok: true, ... } | { ok: false, error: string }` results instead of throwing raw errors to client forms.
 - Call `revalidatePath(...)` after successful writes so Server Components reflect updated Postgres state immediately.
 
-## Inngest Convention
-- Durable research runs through two events: `campaign/research.started` (`start-campaign-research`, fan-out) and `lead/research.requested` (`research-lead`, concurrency 5, retries 2, soft cap 10¢ / hard cap 20¢).
+## Trigger.dev Convention
+- Dispatch start-campaign-research from authenticated server actions with IDs only. Batch research-lead tasks in groups of 100 with per-run lead idempotency, concurrency 5 and 3 attempts. Reserve work in Postgres before calling providers. Retry writes without resubmitting searches.
 - All candidate URLs from search must pass `verifyPublicUrl()` in `lib/research/verify-url.ts` (HTTP/HTTPS only, private/localhost/metadata IPs blocked, final redirect URL re-checked for SSRF).
 - Never trust the LLM with `sourceUrl` or `sourceSnippet`; overwrite them in code from the verified search candidate or force `claim = sourceUrl = sourceSnippet = null` when no verified source exists.
 

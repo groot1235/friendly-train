@@ -37,6 +37,7 @@ export async function getLeadForResearch(workspaceId: string, leadId: string) {
       website: leads.website,
       exclusionStatus: leads.exclusionStatus,
       researchStatus: leads.researchStatus,
+      researchRun: leads.researchRun,
       apiCostCents: leads.apiCostCents,
       offer: campaigns.offer,
       icp: campaigns.icp,

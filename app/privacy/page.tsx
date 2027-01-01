@@ -72,7 +72,7 @@ export default function PrivacyPage() {
             campaigns, leads, drafts, and source URLs.
           </li>
           <li>
-            <strong>Inngest</strong> — background job orchestration for
+            <strong>Trigger.dev</strong> — background job orchestration for
             per-lead research and draft generation.
           </li>
           <li>

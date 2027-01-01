@@ -16,7 +16,6 @@ const PUBLIC_EXACT_PATHS = new Set([
 const PUBLIC_PREFIX_PATHS = [
   "/sign-in",
   "/sign-up",
-  "/api/inngest",
   "/api/webhooks",
 ];
 

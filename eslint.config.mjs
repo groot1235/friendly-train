@@ -10,6 +10,7 @@ const eslintConfig = defineConfig([
     // Default ignores of eslint-config-next:
     ".agents/skills/stageshow/**", // third-party authoring kit, outside the app
     ".next/**",
+    ".trigger/**", // generated worker bundles
     "out/**",
     "build/**",
     "next-env.d.ts",

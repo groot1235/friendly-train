@@ -12,7 +12,8 @@ import {
   getPendingKeptLeadsForCampaign,
 } from "@/db/queries/leads";
 import { campaignIdSchema } from "@/lib/validators/campaigns";
-import { campaignResearchStarted, inngest } from "@/inngest/client";
+import { tasks } from "@trigger.dev/sdk";
+import type { startCampaignResearch } from "@/src/trigger/research";
 
 export type StartResearchResult =
   | { ok: true; queuedCount: number }
@@ -52,12 +53,6 @@ export async function startResearchAction(
       return { ok: false, error: "Campaign not found." };
     }
 
-    if (!process.env.TAVILY_API_KEY || !process.env.OPENROUTER_API_KEY?.trim())
-      return {
-        ok: false,
-        error:
-          "Research is unavailable. Ask support to configure Tavily and OpenRouter.",
-      };
     if (
       workspace.spendPeriod?.getTime() === workspace.periodStart?.getTime() &&
       workspace.researchSpend >=
@@ -68,14 +63,8 @@ export async function startResearchAction(
         error:
           "Workspace research spending safeguard reached. Contact support for review.",
       };
-    if (
-      process.env.NODE_ENV === "production" &&
-      (!process.env.INNGEST_SIGNING_KEY || !process.env.INNGEST_EVENT_KEY)
-    )
-      return {
-        ok: false,
-        error: "Research queue unavailable. Ask support to check Inngest.",
-      };
+    if (!process.env.TRIGGER_SECRET_KEY?.trim())
+      return { ok: false, error: "Research queue unavailable. Ask support to check Trigger.dev." };
     const pendingLeads = await getPendingKeptLeadsForCampaign(
       workspace.id,
       campaign.id,
@@ -87,12 +76,10 @@ export async function startResearchAction(
       };
     }
 
-    await inngest.send(
-      campaignResearchStarted.create({
-        workspaceId: workspace.id,
-        run: crypto.randomUUID(),
-        campaignId: campaign.id,
-      }),
+    await tasks.trigger<typeof startCampaignResearch>(
+      "start-campaign-research",
+      { workspaceId: workspace.id, campaignId: campaign.id, run: crypto.randomUUID() },
+      { idempotencyKey: "research-" + workspace.id + "-" + campaign.id, idempotencyKeyTTL: "30s" },
     );
 
     revalidatePath(`/campaigns/${campaign.id}`);
