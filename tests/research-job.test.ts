@@ -11,7 +11,7 @@ import {
 test("search outage yields a plain draft and retry replays only the unfinished save", async () => {
   // Load the production handler with a closed set of local imports.
   const { code } = transformSync(
-    readFileSync("inngest/functions/research-lead.ts", "utf8"),
+    readFileSync("src/trigger/research.ts", "utf8"),
     {
       loader: "ts",
       format: "cjs",
@@ -25,20 +25,36 @@ test("search outage yields a plain draft and retry replays only the unfinished s
   };
   const lead = {
     campaignId: data.campaignId,
+    researchStatus: "pending",
     exclusionStatus: "kept",
     offer: "Review outreach drafts",
   };
   let searches = 0,
     saves = 0,
     reservations = 0;
+  type Item = { payload: typeof data; options: { idempotencyKey: string } };
+  const batches: Item[][] = [];
   const imports: Record<string, unknown> = {
-    "@/inngest/client": {
-      inngest: {
-        createFunction: (_config: unknown, handler: unknown) => handler,
+    "@trigger.dev/sdk": {
+      schemaTask: (config: object) => ({
+        ...config,
+        batchTrigger: (items: Item[]) => batches.push(items),
+      }),
+      retry: {
+        onThrow: async (fn: () => Promise<unknown>) => {
+          try {
+            return await fn();
+          } catch {
+            return fn();
+          }
+        },
       },
     },
     "@/lib/validators/research": {},
     "@/db/queries/leads": {
+      updateCampaignStatus: () => {},
+      getPendingKeptLeadsForCampaign: () =>
+        Array.from({ length: 201 }, (_, i) => ({ id: String(i) })),
       getLeadForResearch: () => lead,
       reserveResearch: () => ++reservations === 1,
       saveLeadDraftAndComplete: (...args: unknown[]) => {
@@ -47,13 +63,14 @@ test("search outage yields a plain draft and retry replays only the unfinished s
         assert.equal(draft.claim, null);
         assert.equal(draft.sourceUrl, null);
         assert.equal(draft.sourceSnippet, null);
+        lead.researchStatus = "no_source";
         assert.match(draft.touch1, /Review outreach drafts/);
       },
       failResearch: () => {},
       recomputeCampaignResearchStatus: () => {},
     },
     "@/lib/research/tavily": {
-      searchLeadContext: () => {
+      searchLeadContext: async () => {
         searches++;
         throw Error("offline");
       },
@@ -61,26 +78,46 @@ test("search outage yields a plain draft and retry replays only the unfinished s
     "@/lib/research/verify-url": {},
     "@/lib/research/draft": { draftSequenceForLead },
   };
-  const fixture = {
-    exports: {} as { researchAndDraftLead: (ctx: unknown) => Promise<unknown> },
+  type Task = {
+    run: (payload: typeof data) => Promise<unknown>;
+    queue: { concurrencyLimit: number };
+    retry: { maxAttempts: number };
   };
+  const fixture = { exports: {} as Record<string, Task> };
   runInNewContext(code, {
     module: fixture,
+    process: {
+      env: { TAVILY_API_KEY: "fixture", OPENROUTER_API_KEY: "fixture" },
+    },
     require: (id: string) => imports[id],
   });
-  const completed = new Map<string, unknown>();
-  const step = {
-    run: async (key: string, fn: () => Promise<unknown>) => {
-      if (!completed.has(key)) completed.set(key, await fn());
-      return completed.get(key);
-    },
-  };
-  const run = () =>
-    fixture.exports.researchAndDraftLead({ event: { data }, step });
-  await assert.rejects(run, /temporary write failure/);
-  await run();
-  await run();
+  const { startCampaignResearch, researchLead } = fixture.exports;
+  assert.equal(researchLead.queue.concurrencyLimit, 5);
+  assert.equal(researchLead.retry.maxAttempts, 3);
+  await startCampaignResearch.run(data);
+  assert.deepEqual(
+    batches.map((batch) => batch.length),
+    [100, 100, 1],
+  );
+  const keys = batches.flat().map((item) => item.options.idempotencyKey);
+  assert.equal(new Set(keys).size, 201);
+  await startCampaignResearch.run(data);
+  assert.deepEqual(
+    batches
+      .slice(3)
+      .flat()
+      .map((item) => item.options.idempotencyKey),
+    keys,
+  );
+  await researchLead.run({ ...data, campaignId: "wrong" });
+  assert.equal(reservations, 0);
+  await researchLead.run(data);
+  await researchLead.run(data);
   assert.equal(searches, 1);
   assert.equal(reservations, 1);
   assert.equal(saves, 2);
+  lead.researchStatus = "failed";
+  await researchLead.run(data);
+  assert.equal(reservations, 2);
+  assert.equal(searches, 1);
 });

@@ -11,7 +11,6 @@ import { renderSequence, draftSequenceForLead } from "@/lib/research/draft";
 import { searchLeadContext } from "@/lib/research/tavily";
 import http from "node:http";
 import { Readable } from "node:stream";
-import { researchAndDraftLead } from "@/inngest/functions/research-lead";
 import { isSafePublicUrl, verifyPublicUrl } from "@/lib/research/verify-url";
 import {
   pushLeadsToSmartleadCampaign,
@@ -358,13 +357,4 @@ test("public verification requires visible matching evidence and checks redirect
   redirect = true;
   assert.equal(await verifyPublicUrl(url, snippet), null);
   assert.equal(request.mock.callCount(), 3);
-});
-
-test("Inngest retries are bounded and scoped to the lead and run", () => {
-  assert.equal(researchAndDraftLead.opts.retries, 2);
-  assert.equal(
-    researchAndDraftLead.opts.idempotency,
-    "event.data.run + '-' + event.data.leadId",
-  );
-  assert.equal(typeof researchAndDraftLead.opts.onFailure, "function");
 });
